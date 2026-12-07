@@ -824,3 +824,58 @@ def test_sessions_shift_filter_modes(tmp_path: Path) -> None:
         assert s2_payload["shift"] == "S2"
         s2_uids = {str(s["session_uid"]) for s in s2_payload["sessions"]}
         assert s2_uids == {"uid_shift_2"}
+
+
+def test_alerts_xlsx_export_uses_filters_and_requires_auth(tmp_path: Path) -> None:
+    with _build_client(tmp_path) as client:
+        _put_alert(
+            client,
+            alert_uid="alert_xlsx_001",
+            extra={
+                "start_time_iso": "2026-06-29T09:00:00+07:00",
+                "end_time_iso": "2026-06-29T09:01:00+07:00",
+            },
+        )
+        _put_alert(
+            client,
+            alert_uid="alert_xlsx_002",
+            status="CONFIRMED",
+            start_date="2026-06-30",
+            camera_id="Camera 16 RW3",
+            extra={
+                "start_time_iso": "2026-06-30T10:00:00+07:00",
+                "end_time_iso": "2026-06-30T10:01:30+07:00",
+            },
+        )
+
+        unauth = client.get("/api/alerts/export.xlsx", params={"status": "ALL"})
+        assert unauth.status_code == 401
+
+        res = client.get(
+            "/api/alerts/export.xlsx",
+            headers=_auth_headers(),
+            params={
+                "status": "ALL",
+                "date_from": "2026-06-29",
+                "date_to": "2026-06-30",
+                "sort": "OLDEST",
+                "page_size": 1,
+            },
+        )
+        assert res.status_code == 200
+        assert res.headers["content-type"].startswith(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        assert res.content[:2] == b"PK"
+        assert (
+            'filename="Laporan_Helm_RW3_2026-06-29_sd_2026-06-30.xlsx"'
+            in res.headers["content-disposition"]
+        )
+
+        confirmed = client.get(
+            "/api/alerts/export.xlsx",
+            headers=_auth_headers(),
+            params={"status": "CONFIRMED", "date_from": "2026-06-29", "date_to": "2026-06-30"},
+        )
+        assert confirmed.status_code == 200
+        assert confirmed.content[:2] == b"PK"

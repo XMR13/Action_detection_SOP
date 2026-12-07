@@ -175,26 +175,38 @@ def get_alert_review(db_path: Path, alert_uid: str) -> Optional[AlertReviewRecor
         )
 
 
-def get_alert_reviews_by_uid(db_path: Path, alert_uids: Iterable[str]) -> Dict[str, AlertReviewRecord]:
-    uids = list(alert_uids)
+_ALERT_REVIEW_LOOKUP_CHUNK = 500
+
+
+def get_alert_reviews_by_uid(
+    db_path: Path,
+    alert_uids: Iterable[str],
+    *,
+    chunk_size: int = _ALERT_REVIEW_LOOKUP_CHUNK,
+) -> Dict[str, AlertReviewRecord]:
+    """Fetch alert reviews without exceeding SQLite's host-variable limits."""
+    uids = list(dict.fromkeys(str(uid) for uid in alert_uids if str(uid)))
     if not uids:
         return {}
-    placeholders = ",".join("?" for _ in uids)
-    query = (
-        "SELECT alert_uid, status, review_note, created_at_utc, updated_at_utc "
-        f"FROM alert_reviews WHERE alert_uid IN ({placeholders})"
-    )
     out: Dict[str, AlertReviewRecord] = {}
+    size = max(1, int(chunk_size))
     with _connect(db_path) as conn:
-        for row in conn.execute(query, tuple(uids)).fetchall():
-            rec = AlertReviewRecord(
-                alert_uid=str(row["alert_uid"]),
-                status=str(row["status"]),
-                review_note=str(row["review_note"]),
-                created_at_utc=str(row["created_at_utc"]),
-                updated_at_utc=str(row["updated_at_utc"]),
+        for start in range(0, len(uids), size):
+            chunk = uids[start : start + size]
+            placeholders = ",".join("?" for _ in chunk)
+            query = (
+                "SELECT alert_uid, status, review_note, created_at_utc, updated_at_utc "
+                f"FROM alert_reviews WHERE alert_uid IN ({placeholders})"
             )
-            out[rec.alert_uid] = rec
+            for row in conn.execute(query, tuple(chunk)).fetchall():
+                rec = AlertReviewRecord(
+                    alert_uid=str(row["alert_uid"]),
+                    status=str(row["status"]),
+                    review_note=str(row["review_note"]),
+                    created_at_utc=str(row["created_at_utc"]),
+                    updated_at_utc=str(row["updated_at_utc"]),
+                )
+                out[rec.alert_uid] = rec
     return out
 
 

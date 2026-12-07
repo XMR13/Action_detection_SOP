@@ -34,6 +34,7 @@ from .review_store import (
     upsert_review,
 )
 from .session_index import SessionArtifact, SessionIndex
+from .helmet_report import MAX_HELMET_XLSX_ALERTS, build_helmet_workbook
 from .settings import WebMvpSettings
 from .sop_status import (
     ReviewOverrideError,
@@ -1620,6 +1621,57 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             content=buf.getvalue(),
             media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="helmet_alerts.csv"'},
+        )
+
+    @app.get("/api/alerts/export.xlsx")
+    def export_alerts_xlsx(
+        *,
+        date: Optional[str] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        status: Literal["PENDING", "CONFIRMED", "DISMISSED", "ALL"] = Query(default="PENDING"),
+        sort: Literal["NEWEST", "OLDEST"] = Query(default="NEWEST"),
+    ) -> Response:
+        """Export the filtered alert population as the approved RW3 workbook."""
+        rows, applied_date_from, applied_date_to, _ = _filtered_alert_rows(
+            date=date,
+            date_from=date_from,
+            date_to=date_to,
+            status=status,
+            sort=sort,
+        )
+        if len(rows) > MAX_HELMET_XLSX_ALERTS:
+            raise HTTPException(
+                status_code=413,
+                detail=(
+                    f"Too many alerts for one workbook ({len(rows)} > "
+                    f"{MAX_HELMET_XLSX_ALERTS}). Narrow the date range or status."
+                ),
+            )
+
+        related_session_ids: Dict[str, str] = {}
+        for row in rows:
+            session_uid = str(row.get("related_session_uid") or "").strip()
+            if not session_uid or session_uid in related_session_ids:
+                continue
+            session = index.get(session_uid)
+            if session is not None:
+                related_session_ids[session_uid] = str(session.session_id or session_uid)
+
+        workbook = build_helmet_workbook(
+            rows=rows,
+            applied_date_from=applied_date_from,
+            applied_date_to=applied_date_to,
+            related_session_ids=related_session_ids,
+        )
+        return Response(
+            content=workbook.content,
+            media_type=(
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            ),
+            headers={
+                "Content-Disposition": f'attachment; filename="{workbook.filename}"',
+            },
         )
 
     @app.get("/api/alerts/{alert_uid}")

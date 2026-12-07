@@ -106,3 +106,23 @@ def test_login_contract_accepts_json_request_body(tmp_path: Path) -> None:
 
     assert "requestBody" in login_operation
     assert not login_operation.get("parameters")
+
+
+def test_alert_review_lookup_chunks_and_deduplicates_uids(tmp_path: Path) -> None:
+    db_path = tmp_path / "web.sqlite3"
+    init_db(db_path)
+    uids = [f"alert_{index:03d}" for index in range(7)]
+    for index, uid in enumerate(uids):
+        upsert_alert_review(
+            db_path=db_path,
+            alert_uid=uid,
+            status="CONFIRMED" if index % 2 == 0 else "DISMISSED",
+            review_note="",
+        )
+
+    reviews = get_alert_reviews_by_uid(db_path, uids + uids[:2], chunk_size=3)
+
+    assert set(reviews) == set(uids)
+    assert reviews["alert_000"].status == "CONFIRMED"
+    assert reviews["alert_001"].status == "DISMISSED"
+    assert get_alert_reviews_by_uid(db_path, [], chunk_size=3) == {}

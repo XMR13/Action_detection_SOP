@@ -244,6 +244,12 @@ import {
     if (to) return `Sampai ${displayShiftDate(to)} · WIB`;
     return "Semua tanggal · WIB";
   };
+  const syncDashboardExportHref = () => {
+    const node = document.getElementById("dashboard-export-csv");
+    if (node instanceof HTMLAnchorElement) {
+      node.href = withDateApiQuery("/api/sessions/export.csv?sort=NEWEST");
+    }
+  };
   const setDashboardChartState = (state, message) => {
     const chart = document.querySelector(".dashboard-trend");
     if (chart) {
@@ -324,9 +330,8 @@ import {
   const selectedEvidence = document.getElementById("selected-evidence");
   const selectedDetailLink = document.getElementById("selected-detail-link");
   const queueOpenSelected = document.getElementById("queue-open-selected");
-  const queueExportCsv = document.getElementById("queue-export-csv");
   let queuePage = 1;
-  let queuePageSize = 20;
+  let queuePageSize = 50;
 
   const queuePaginationMeta = document.getElementById("queue-page-meta");
   const queuePaginationIndicator = document.getElementById("queue-page-indicator");
@@ -334,19 +339,19 @@ import {
   const queuePageNextBtn = document.getElementById("queue-page-next");
 
   let alertPage = 1;
-  let alertPageSize = 20;
+  let alertPageSize = 50;
   const alertPaginationMeta = document.getElementById("alert-page-meta");
   const alertPaginationIndicator = document.getElementById("alert-page-indicator");
   const alertPagePrevBtn = document.getElementById("alert-page-prev");
   const alertPageNextBtn = document.getElementById("alert-page-next");
-  const alertExportCsv = document.getElementById("alert-export-csv");
+  const alertExportXlsx = document.getElementById("alert-export-xlsx");
   const alertOpenSelected = document.getElementById("alert-open-selected");
 
   const readAlertPageSize = () => {
     const node = document.getElementById("alert-page-size");
     const raw = node instanceof HTMLSelectElement ? Number(node.value) : Number.NaN;
-    if (raw === 10 || raw === 20) return raw;
-    return 20;
+    if (raw === 20 || raw === 50 || raw === 100) return raw;
+    return 50;
   };
 
   const resetAlertPage = () => {
@@ -373,8 +378,8 @@ import {
   };
 
   const syncAlertExportHref = () => {
-    if (alertExportCsv instanceof HTMLAnchorElement) {
-      alertExportCsv.href = buildAlertDataUrl("/api/alerts/export.csv", { includePagination: false });
+    if (alertExportXlsx instanceof HTMLAnchorElement) {
+      alertExportXlsx.href = buildAlertDataUrl("/api/alerts/export.xlsx", { includePagination: false });
     }
   };
 
@@ -404,8 +409,8 @@ import {
   const readQueuePageSize = () => {
     const node = document.getElementById("queue-page-size");
     const raw = node instanceof HTMLSelectElement ? Number(node.value) : Number.NaN;
-    if (raw === 10 || raw === 20) return raw;
-    return 20;
+    if (raw === 20 || raw === 50 || raw === 100) return raw;
+    return 50;
   };
 
   const resetQueuePage = () => {
@@ -443,12 +448,6 @@ import {
 
     const query = params.toString();
     return withDateApiQuery(`${baseUrl}${query ? `?${query}` : ""}`);
-  };
-
-  const syncQueueExportHref = () => {
-    if (queueExportCsv instanceof HTMLAnchorElement) {
-      queueExportCsv.href = buildQueueDataUrl("/api/sessions/export.csv", { includePagination: false });
-    }
   };
 
   const syncQueuePaginationUi = ({ total, page, pageSize, totalPages, hasPrev, hasNext }) => {
@@ -742,7 +741,6 @@ import {
     clearQueueSelection();
     tbody.innerHTML = `<tr><td colspan="9"><span class="pill pending">Memuat sesi…</span></td></tr>`;
 
-    syncQueueExportHref();
     const url = buildQueueDataUrl("/api/sessions", { includePagination: true });
 
     let payload;
@@ -1479,6 +1477,7 @@ import {
     }
     const dashboardDateLabel = document.getElementById("dashboard-active-date-slice");
     if (dashboardDateLabel) dashboardDateLabel.textContent = dashboardDateRange();
+    syncDashboardExportHref();
     renderDashboardSummary(null, "loading");
     setDashboardChartState("loading", "Memuat grafik…");
     const chartTable = document.getElementById("trend-data-body");

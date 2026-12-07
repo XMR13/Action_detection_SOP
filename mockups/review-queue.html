@@ -6,7 +6,7 @@
     <title>Roll Wrap SOP | Review Queue Mockup</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="css/site.css?v=20261012-status-colors" />
+    <link rel="stylesheet" href="css/site.css?v=20261207b" />
     <link rel="icon" type="image/png" href="assets/images.png" />
   </head>
   <body class="page-review-queue is-hydrating">
@@ -118,7 +118,6 @@
 	              </div>
 	              <div class="queue-table-actions">
                   <span class="pill ink" id="queue-length-hint" aria-live="polite">Memuat sesi…</span>
-	                <a class="pill" id="queue-export-csv" href="/api/sessions/export.csv" download>Download CSV</a>
 	                <a class="pill" id="queue-open-selected" href="session-detail.html">Buka sesi terpilih</a>
 	              </div>
 	            </div>
@@ -162,8 +161,9 @@
 	              <div class="field">
 	                <label for="queue-page-size">Rows per page</label>
 	                <select id="queue-page-size" name="queue-page-size">
-	                  <option value="20" selected>20</option>
-	                  <option value="10">10</option>
+	                  <option value="20">20</option>
+	                  <option value="50" selected>50</option>
+	                  <option value="100">100</option>
 	                </select>
 	              </div>
 	            </form>
@@ -274,6 +274,6 @@
         </section>
       </main>
     </div>
-    <script type="module" src="js/site.js?v=20261012-session-summary"></script>
+    <script type="module" src="js/site.js?v=20261207-dashboard-export"></script>
   </body>
 </html>

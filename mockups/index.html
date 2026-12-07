@@ -7,7 +7,7 @@
     <link rel="preload" as="image" href="assets/images.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="css/site.css?v=20261012-status-colors" />
+    <link rel="stylesheet" href="css/site.css?v=20261207b" />
     <link rel="icon" type="image/png" href="assets/images.png" />
   </head>
   <body class="page-dashboard is-hydrating">
@@ -110,6 +110,9 @@
             <div class="field">
               <label>&nbsp;</label>
               <button class="btn" id="date-clear" type="button">Clear</button>
+            </div>
+            <div class="field field-action">
+              <a class="pill ink" id="dashboard-export-csv" href="/api/sessions/export.csv" download>Download CSV</a>
             </div>
             <button class="pill ink" id="stale-pill-dashboard" type="button" hidden>New data available</button>
           </div>
@@ -245,6 +248,6 @@
         </section>
       </main>
     </div>
-    <script type="module" src="js/site.js?v=20261012-review-completion"></script>
+    <script type="module" src="js/site.js?v=20261207-dashboard-export"></script>
   </body>
 </html>

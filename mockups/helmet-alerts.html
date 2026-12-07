@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Roll Wrap SOP | Helmet Alerts</title>
-    <link rel="stylesheet" href="css/site.css?v=20260914-helmet-alert-ui" />
+    <link rel="stylesheet" href="css/site.css?v=20261207b" />
     <link rel="icon" type="image/png" href="assets/images.png" />
   </head>
   <body class="page-helmet-alerts is-hydrating">
@@ -93,7 +93,7 @@
                 <p class="caption">Default menampilkan alert pending paling baru.</p>
               </div>
               <div class="queue-table-actions">
-                <a class="pill" id="alert-export-csv" href="/api/alerts/export.csv" download>Download CSV</a>
+                <a class="pill" id="alert-export-xlsx" href="/api/alerts/export.xlsx?status=ALL&amp;sort=NEWEST" download>Download Excel</a>
                 <a class="pill" id="alert-open-selected" href="helmet-alert-detail.html">Open Selected Alert</a>
               </div>
             </div>
@@ -118,8 +118,9 @@
               <div class="field">
                 <label for="alert-page-size">Rows per page</label>
                 <select id="alert-page-size" name="alert-page-size">
-                  <option value="20" selected>20</option>
-                  <option value="10">10</option>
+                  <option value="20">20</option>
+                  <option value="50" selected>50</option>
+                  <option value="100">100</option>
                 </select>
               </div>
             </form>
@@ -158,6 +159,6 @@
         </section>
       </main>
     </div>
-    <script type="module" src="js/site.js?v=20261009-review-navigation"></script>
+    <script type="module" src="js/site.js?v=20261207c"></script>
   </body>
 </html>

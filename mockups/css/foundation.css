@@ -289,11 +289,13 @@ button.pill {
   cursor: pointer;
 }
 
-button.pill:hover {
+button.pill:hover,
+a.pill:hover {
   filter: brightness(0.98);
 }
 
-button.pill:active {
+button.pill:active,
+a.pill:active {
   transform: translateY(1px);
 }
 
@@ -346,6 +348,10 @@ button.pill:active {
   font-size: 11px;
   color: var(--muted);
   letter-spacing: 0.24px;
+}
+
+.filters .field-action {
+  align-self: flex-end;
 }
 
 select,
