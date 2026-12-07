@@ -20,8 +20,10 @@ class _Capture:
     def __init__(
         self, frame_count: int, *, frame_sizes: list[tuple[int, int]] | None = None,
         reconnect_after: int | None = None,
+        frame_colours: list[tuple[int, int, int]] | None = None,
     ) -> None:
         self.frame_count = frame_count
+        self.frame_colours = frame_colours
         self.frame_sizes = frame_sizes or [(160, 160)] * frame_count
         self.reconnect_after = reconnect_after
         self.disconnected = False
@@ -35,8 +37,11 @@ class _Capture:
         if self.frames_read == self.frame_count:
             return False, None
         width, height = self.frame_sizes[self.frames_read]
+        frame = np.zeros((height, width, 3), dtype=np.uint8)
+        if self.frame_colours is not None:
+            frame[:] = self.frame_colours[self.frames_read]
         self.frames_read += 1
-        return True, np.zeros((height, width, 3), dtype=np.uint8)
+        return True, frame
 
     def release(self) -> None:
         self.released = True
@@ -61,6 +66,7 @@ def _run(
     reconnect_after: int | None = None,
     roi_points: list[list[int]] | None = None,
     evidence_enabled: bool = False,
+    frame_colours: list[tuple[int, int, int]] | None = None,
 ) -> _Run:
     metadata = tmp_path / "metadata.yaml"
     metadata.write_text(
@@ -91,7 +97,7 @@ def _run(
             frame_sizes = [*frame_sizes, frame_sizes[-1]]
     capture = _Capture(
         len(detections) + int(reconnect_after is not None),
-        frame_sizes=frame_sizes, reconnect_after=reconnect_after,
+        frame_sizes=frame_sizes, reconnect_after=reconnect_after, frame_colours=frame_colours,
     )
     monkeypatch.setattr(runner_mvp, "open_capture", lambda **kwargs: capture)
     monkeypatch.setattr(
@@ -331,3 +337,28 @@ def test_eof_evidence_does_not_claim_observed_departure(monkeypatch, tmp_path: P
     names = {e['name'] for e in manifest['video']['events']}
     assert 'recording_ended' in names
     assert 'roll_left' not in names
+
+
+def test_session_checklist_records_shadow_roll_appearance(monkeypatch, tmp_path: Path) -> None:
+    # White base paper while the roll is cleaned, kraft brown once wrapped, then it leaves.
+    white, kraft = (161, 165, 159), (96, 111, 120)
+    run = _run(
+        monkeypatch, tmp_path, [_roll_and_tools()] * 14 + [[]] * 6,
+        frame_colours=[white] * 8 + [kraft] * 6 + [(0, 0, 0)] * 6,
+    )
+    session = _json(next(run.out_dir.glob("sessions/*/session_*/checklist.json")))
+    appearance = session["appearance"]
+    assert appearance["entry"]["colour"] == "white"
+    assert appearance["exit"]["colour"] == "brown"
+    assert appearance["proposed_scope"] == "SOP"
+    assert appearance["mode"] == "shadow"
+    # Shadow mode: the SOP verdict is untouched.
+    assert session["overall_status"] == "SESUAI SOP"
+    config = _json(next(run.out_dir.glob("reports/*/run_config.json")))
+    assert config["roll_appearance"] == {"enabled": True, "mode": "shadow", "version": 1}
+
+
+def test_roll_appearance_can_be_disabled(monkeypatch, tmp_path: Path) -> None:
+    run = _run(monkeypatch, tmp_path, [_roll_and_tools()] * 4 + [[]] * 6, "--no-roll-appearance")
+    session = _json(next(run.out_dir.glob("sessions/*/session_*/checklist.json")))
+    assert session["appearance"] is None

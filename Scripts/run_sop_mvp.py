@@ -179,6 +179,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Minimum blue fraction inside a roll box for exclusion (default: 0.30).",
     )
     parser.add_argument(
+        "--no-roll-appearance",
+        action="store_true",
+        help=(
+            "roll_sop_v1: disable the shadow-mode roll colour tracker (entry/exit colour and "
+            "proposed scope written to checklist.json; never changes the SOP verdict)."
+        ),
+    )
+    parser.add_argument(
         "--cleaning-cloth-label",
         action="append",
         default=["cleaning_cloth"],

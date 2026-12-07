@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from yolo_kit.types import Detection
 
@@ -83,6 +83,8 @@ class RollSessionResult:
     start_date: Optional[str] = None
     end_date: Optional[str] = None
     notes: Tuple[str, ...] = ()
+    # Shadow-mode roll colour summary (roll_appearance.RollAppearanceTracker.summary()).
+    appearance: Optional[Dict[str, Any]] = None
 
 @dataclass
 class _TemporalEvidence:

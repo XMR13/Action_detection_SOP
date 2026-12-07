@@ -25,6 +25,7 @@ from Action_Detection_SOP.session_evidence import SessionEvidenceWriter, Evidenc
 from Action_Detection_SOP.helmet_diagnostics_capture import HelmetDiagnosticCapture
 from Action_Detection_SOP.ingest import CaptureInfo, get_capture_info, open_capture
 from Action_Detection_SOP.reconnect_policy import reconnect_wait_seconds
+from Action_Detection_SOP.roll_appearance import RollAppearanceTracker
 from Action_Detection_SOP.roll_color_gate import BLUE_HSV_LOWER, BLUE_HSV_UPPER, exclude_blue_rolls
 from Action_Detection_SOP.reporting import (
     SessionReportResult,
@@ -639,6 +640,13 @@ def run_mvp(
         "frames_with_exclusions": 0,
     }
     run_config["blue_roll_exclusion"] = blue_roll_exclusion
+    # Shadow mode: record each session's entry/exit roll colour; never changes the verdict.
+    roll_appearance = None if getattr(args, "no_roll_appearance", False) else RollAppearanceTracker()
+    run_config["roll_appearance"] = {
+        "enabled": roll_appearance is not None,
+        "mode": "shadow",
+        "version": 1,
+    }
     if helmet_alerts_enabled:
         helmet_alert_config: Dict[str, object] = {
             "enabled": True,
@@ -715,6 +723,14 @@ def run_mvp(
             start_date=active_session_start_dt.date().isoformat(),
             end_date=end_dt.date().isoformat(),
         )
+
+    def _attach_appearance(result: SessionReportResult) -> SessionReportResult:
+        """Move the tracker's summary onto the finished session and start fresh for the next one."""
+        if roll_appearance is None:
+            return result
+        summary = roll_appearance.summary()
+        roll_appearance.reset()
+        return replace(result, appearance=summary)
 
     # Configure progress display and the optional diagnostic sidecar.
     win = "SOP roll_sop_v1"
@@ -1010,6 +1026,9 @@ def run_mvp(
                     cleaning_cloths=cleaning_roi,
                     labels=labels_roi,
                 )
+                if roll_appearance is not None and (engine.active_session_id is not None or result is not None):
+                    # roi_rolls (before the optional blue gate) so blue rolls are still seen.
+                    roll_appearance.update(frame, roi_rolls, persons_all)
                 last_cleaning_roi = list(cleaning_roi)
                 last_labels_roi = list(labels_roi)
                 last_dets_global = list(dets_global)
@@ -1182,7 +1201,7 @@ def run_mvp(
                     break
 
             if result is not None:
-                result = _stamp_session_result(result)
+                result = _attach_appearance(_stamp_session_result(result))
                 duration_s = _session_duration_s(result)
 
                 #Jika waktu yang prosses lebih besar dari 0 namun lebih kekcil dari min session maka discard
@@ -1282,7 +1301,7 @@ def run_mvp(
         tail = engine.flush(time_s=float(end_time_s), frame_idx=int(processed))
         tail_events = engine.pop_events() if tail is not None else ()
         if tail is not None:
-            tail = _stamp_session_result(tail)
+            tail = _attach_appearance(_stamp_session_result(tail))
             duration_s = _session_duration_s(tail)
             if args.min_session_s > 0 and duration_s < float(args.min_session_s):
                 discarded_sessions.append(
