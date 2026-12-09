@@ -26,7 +26,7 @@ The installer:
 - renders units into `/etc/systemd/system/`
 - creates protected configuration under `/etc/action-sop/`
 - preserves existing environment files on reinstall
-- does not enable or start either service until explicitly requested
+- does not enable or start any unit until explicitly requested
 
 No Python packages, `pyproject.toml`, or `uv.lock` are changed.
 
@@ -231,6 +231,88 @@ the live helmet rule, 10-second default, and alert artifacts are unchanged.
 The recent window is capped at 150 analyzed frames. Missing person frames
 reset the shadow streak, and temporary track IDs may change when association
 is lost. Older schema-v2 captures remain readable without this object.
+
+## Retention cleanup timer
+
+`action-sop-retention.timer` runs `action-sop-retention.service` (a
+`Type=oneshot` unit) 5 minutes after boot and then every 10 minutes
+while active. `Persistent=true` catches up a run that was missed while
+the machine was off. The service runs as the service user:
+
+```text
+<python> -m Scripts.cleanup_retention \
+  --config <project>/configs/retention.yaml \
+  --data-dir ${SOP_DATA_DIR} --apply
+```
+
+`SOP_DATA_DIR` comes from `/etc/action-sop/common.env`. Each run first
+does the configured age-based pass (`retention:` in
+`configs/retention.yaml`), then the storage overwrite pass: when free
+space on the data filesystem is below `storage.min_free_gb` (3 GB by
+default), it deletes the oldest day's video and repeats, oldest day
+first, until free space is back at or above the floor.
+
+What the storage overwrite does and does not delete:
+
+- **Deletes:** regular `*.webm`/`*.mp4` files only (case-insensitive),
+  under `sessions/YYYY-MM-DD/` and `alerts/YYYY-MM-DD/`. Both roots for
+  a date are processed together; days with no video left are skipped.
+- **Keeps:** every JSON record, thumbnail, folder, and any other file
+  type. Records are kept forever; an old session or alert whose video
+  was removed still appears with its metadata and thumbnail, just with
+  no clip to play. `diagnostics/` is not touched by this pass.
+- **Protected:** the newest `storage.min_keep_days` date folders
+  (2 by default — today and yesterday) are never touched, so the
+  active session and its evidence writer are safe.
+
+If free space is still below the floor after every candidate day has
+been processed, the script logs `CRITICAL` and exits with code 3. The
+unit deliberately does not treat 3 as success, so it shows as `FAILED`
+in `systemctl --failed`. It never falls back to deleting records.
+
+Install the timer (it needs only `common.env`, which the installer
+already creates; `--component all` includes it too). Pass the same
+`--data-dir`, `--service-user`, and `--python-bin` used for the
+original RTSP/web install. On the production Jetson the data
+directory is `/var/lib/action-sop/roll_sop_v1`; without `--data-dir`
+the installer defaults to `<project>/data/roll_sop_v1` and creates
+and chowns that folder in the repository instead:
+
+```bash
+sudo bash Scripts/install_systemd_services.sh --component retention \
+  --data-dir /var/lib/action-sop/roll_sop_v1 --start
+```
+
+`--start` enables and starts the timer, then runs one cleanup
+immediately so the first pass does not wait for the timer. If that
+first run exits non-zero, the installer prints a warning instead of
+aborting; check the journal.
+
+Dry run by hand (deletes nothing; prints the JSON plan on stdout and
+one line per affected day on stderr). Use the data directory from
+`/etc/action-sop/common.env`:
+
+```bash
+.venv/bin/python -m Scripts.cleanup_retention \
+  --config configs/retention.yaml \
+  --data-dir /var/lib/action-sop/roll_sop_v1
+```
+
+Logs and results:
+
+```bash
+sudo journalctl -u action-sop-retention.service -f
+sudo systemctl status action-sop-retention.timer
+systemctl list-timers action-sop-retention.timer
+systemctl --failed
+sudo systemctl start action-sop-retention.service   # manual immediate run
+```
+
+After each `--apply` run, the full summary is written to
+`${SOP_DATA_DIR}/_retention/last_run.json`: free space before/after,
+whether the overwrite triggered, the days processed (bytes freed and
+session/alert clip counts), the protected days, and whether it ran
+out of candidates (`exhausted`).
 
 ## Stop or restart
 

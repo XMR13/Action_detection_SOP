@@ -1,0 +1,13 @@
+[Unit]
+Description=Action Detection SOP retention cleanup timer
+Documentation=file://@PROJECT_DIR@/deploy/systemd/README.md
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+Persistent=true
+AccuracySec=1min
+Unit=action-sop-retention.service
+
+[Install]
+WantedBy=timers.target

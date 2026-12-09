@@ -1,0 +1,24 @@
+[Unit]
+Description=Action Detection SOP retention cleanup (video storage overwrite)
+Documentation=file://@PROJECT_DIR@/deploy/systemd/README.md
+
+[Service]
+Type=oneshot
+User=@SERVICE_USER@
+Group=@SERVICE_GROUP@
+WorkingDirectory=@PROJECT_DIR@
+EnvironmentFile=/etc/action-sop/common.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=@PYTHON_BIN@ -m Scripts.cleanup_retention --config @PROJECT_DIR@/configs/retention.yaml --data-dir ${SOP_DATA_DIR} --apply
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=action-sop-retention
+# Exit code 3 means the disk is still below the minimum free-space floor
+# after cleanup ran out of candidate days. That must show as FAILED in
+# `systemctl --failed`, so 3 is deliberately NOT listed in
+# SuccessExitStatus.

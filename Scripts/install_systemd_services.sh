@@ -20,7 +20,9 @@ Usage:
   sudo bash Scripts/install_systemd_services.sh [options]
 
 Options:
-  --component all|rtsp|web  Install both units or only one (default: all).
+  --component all|rtsp|web|retention
+                            Install all units or only one (default: all;
+                            all includes retention).
   --project-dir PATH        Absolute repository path (default: detected).
   --python-bin PATH         Python inside the prepared environment
                             (default: <project-dir>/.venv/bin/python).
@@ -93,9 +95,9 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$component" in
-    all|rtsp|web) ;;
+    all|rtsp|web|retention) ;;
     *)
-        echo "--component must be all, rtsp, or web" >&2
+        echo "--component must be all, rtsp, web, or retention" >&2
         exit 2
         ;;
 esac
@@ -204,6 +206,20 @@ if [ "$component" = "all" ] || [ "$component" = "web" ]; then
     units="$units action-sop-web.service"
 fi
 
+# Retention needs only common.env (installed above); it has no env file
+# of its own. Only the timer is enabled/started by the generic unit
+# handling below: the service is a oneshot with no [Install] section,
+# triggered by the timer (or started directly for an immediate run).
+if [ "$component" = "all" ] || [ "$component" = "retention" ]; then
+    render_unit \
+        "$template_dir/action-sop-retention.service.in" \
+        "$unit_dir/action-sop-retention.service"
+    render_unit \
+        "$template_dir/action-sop-retention.timer.in" \
+        "$unit_dir/action-sop-retention.timer"
+    units="$units action-sop-retention.timer"
+fi
+
 systemctl daemon-reload
 
 if [ "$enable_services" = true ]; then
@@ -231,6 +247,16 @@ if [ "$start_services" = true ]; then
     if [ "$component" = "all" ] || [ "$component" = "rtsp" ]; then
         systemctl restart action-sop-rtsp.service
     fi
+    if [ "$component" = "all" ] || [ "$component" = "retention" ]; then
+        systemctl restart action-sop-retention.timer
+        # Run the first cleanup immediately instead of waiting for the
+        # timer's first trigger. A non-zero exit (e.g. 3, disk still
+        # below the free-space floor) must not abort the installer.
+        if ! systemctl start action-sop-retention.service; then
+            echo "Warning: the first retention cleanup run exited non-zero." >&2
+            echo "Check the result with: sudo journalctl -u action-sop-retention.service" >&2
+        fi
+    fi
 fi
 
 echo
@@ -245,4 +271,4 @@ elif [ "$start_services" = false ]; then
     echo "  sudo systemctl start$units"
 fi
 echo "Follow logs with:"
-echo "  sudo journalctl -u action-sop-rtsp.service -u action-sop-web.service -f"
+echo "  sudo journalctl -u action-sop-rtsp.service -u action-sop-web.service -u action-sop-retention.service -f"

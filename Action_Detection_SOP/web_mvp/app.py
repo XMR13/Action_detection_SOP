@@ -550,12 +550,29 @@ def _single_evidence_video(session: SessionArtifact) -> Optional[Dict[str, Any]]
         return None
 
 
+def _legacy_clip_file_exists(session: SessionArtifact, rel_file: str) -> bool:
+    try:
+        path = _safe_session_dir(session.paths.session_dir, session, rel_file)
+    except (HTTPException, TypeError, ValueError, RuntimeError, OSError):
+        return False
+    return path.is_file()
+
+
 def _clip_count(session: SessionArtifact) -> int:
     if _single_evidence_video(session) is not None:
         return 1
     clips = session.evidence.get("clips")
     if isinstance(clips, list):
-        return len(clips)
+        count = 0
+        for clip in clips:
+            if not isinstance(clip, dict):
+                continue
+            rel_file = clip.get("file")
+            if not isinstance(rel_file, str) or not rel_file:
+                continue
+            if _legacy_clip_file_exists(session, rel_file.replace("\\", "/")):
+                count += 1
+        return count
     return 0
 
 
@@ -566,14 +583,17 @@ def _first_clip_rel_file(session: SessionArtifact) -> Optional[str]:
     clips = session.evidence.get("clips")
     if not isinstance(clips, list) or not clips:
         return None
-    clip0 = clips[0]
-    if not isinstance(clip0, dict):
-        return None
-    rel_file = clip0.get("file")
-    if not isinstance(rel_file, str) or not rel_file:
-        return None
-    # Evidence writer may emit Windows-style separators; normalize for URLs.
-    return rel_file.replace("\\", "/")
+    for clip in clips:
+        if not isinstance(clip, dict):
+            continue
+        rel_file = clip.get("file")
+        if not isinstance(rel_file, str) or not rel_file:
+            continue
+        # Evidence writer may emit Windows-style separators; normalize for URLs.
+        rel_file = rel_file.replace("\\", "/")
+        if _legacy_clip_file_exists(session, rel_file):
+            return rel_file
+    return None
 
 
 def _matches_evidence_filter(*, clip_count: int, has_thumbnail: bool, evidence_filter: str) -> bool:
@@ -2083,6 +2103,8 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
                 if not isinstance(rel_file, str) or not rel_file:
                     continue
                 rel_file = rel_file.replace("\\", "/")
+                if not _legacy_clip_file_exists(s, rel_file):
+                    continue
                 clips.append(
                     {
                         **clip,

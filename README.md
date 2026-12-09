@@ -322,7 +322,10 @@ python3 -m Scripts.sop_uploader \
 For a same-host live pilot, install the RTSP worker and review website as
 systemd services using [deploy/systemd/README.md](deploy/systemd/README.md).
 The installer keeps RTSP and website credentials outside the unit files and
-does not modify Python dependencies or lockfiles.
+does not modify Python dependencies or lockfiles. The retention cleanup
+timer (`action-sop-retention.timer`) is installed with
+`--component retention --data-dir /var/lib/action-sop/roll_sop_v1`
+(included in `--component all`); see Retention cleanup below.
 
 Ops summary endpoint:
 
@@ -338,8 +341,28 @@ The ops payload includes disk health fields:
 - tune with `--disk-warning-used-pct` / `--disk-critical-used-pct`
 
 Retention cleanup:
-This is for running the retention_cleanup script :
+
+`action-sop-retention.timer` runs the cleanup every 10 minutes (install
+with `sudo bash Scripts/install_systemd_services.sh --component retention --data-dir /var/lib/action-sop/roll_sop_v1 --start`;
+pass the same `--data-dir`, `--service-user`, and `--python-bin` used
+for the original RTSP/web install, since the installer otherwise
+defaults the data directory to `<project>/data/roll_sop_v1` and
+creates/chowns that folder in the repository).
+Each run applies the age-based `retention:` policy from
+`configs/retention.yaml`, then, if free space is below
+`storage.min_free_gb` (3 GB by default), deletes the oldest day's video
+files until the floor is reached again. Only `.webm`/`.mp4` files under
+`sessions/<date>/` and `alerts/<date>/` are deleted; JSON records,
+thumbnails, and folders are kept forever, and the newest
+`storage.min_keep_days` dates (today and yesterday by default) are
+never touched. If free space is still below the floor after all
+candidate days, the script exits with code 3 and the unit shows as
+FAILED; records are never deleted as a fallback. Logs are in
+`journalctl -u action-sop-retention.service`, and each applied run
+writes `<data-dir>/_retention/last_run.json`. Dry run (deletes
+nothing) and manual apply:
+
 ```bash
-python3 -m Scripts.cleanup_retention --config configs/retention.yaml
-python3 -m Scripts.cleanup_retention --config configs/retention.yaml --apply
+python3 -m Scripts.cleanup_retention --config configs/retention.yaml --data-dir /var/lib/action-sop/roll_sop_v1
+python3 -m Scripts.cleanup_retention --config configs/retention.yaml --data-dir /var/lib/action-sop/roll_sop_v1 --apply
 ```
