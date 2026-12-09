@@ -618,6 +618,7 @@ def _effective_review_for_web(*, session: SessionArtifact, review: Any, settings
         auto_approve_done_enabled=settings.auto_approve_done_enabled,
         auto_approve_min_duration_s=settings.auto_approve_min_duration_s,
         has_evidence=_has_review_evidence(session),
+        auto_scope_enabled=settings.auto_scope_enabled,
     )
 
 
@@ -1263,6 +1264,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
                 "auto_rescan_seconds": float(getattr(settings, "auto_rescan_seconds", 0.0) or 0.0),
                 "auto_approve_done_enabled": settings.auto_approve_done_enabled,
                 "auto_approve_min_duration_s": settings.auto_approve_min_duration_s,
+                "auto_scope_enabled": settings.auto_scope_enabled,
                 "disk_warning_used_pct": settings.disk_warning_used_pct,
                 "disk_critical_used_pct": settings.disk_critical_used_pct,
             },
@@ -1290,6 +1292,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             "auto_rescan_seconds": float(getattr(settings, "auto_rescan_seconds", 0.0) or 0.0),
             "auto_approve_done_enabled": settings.auto_approve_done_enabled,
             "auto_approve_min_duration_s": settings.auto_approve_min_duration_s,
+            "auto_scope_enabled": settings.auto_scope_enabled,
             "api_contract_version": API_CONTRACT_VERSION,
         }
 
@@ -1314,6 +1317,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
         decided = 0
         human_reviewed = 0
         auto_approved = 0
+        auto_out_of_scope = 0
         manual_overrides = 0
         manual_helmet_overrides = 0
 
@@ -1368,6 +1372,8 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
                     manual_overrides += 1
             if eff.source == "AUTO" and status == "QUALIFIED":
                 auto_approved += 1
+            elif eff.source == "AUTO" and status == "OUT_OF_SCOPE":
+                auto_out_of_scope += 1
 
             if sop_status.profile == "operator_mvp_a":
                 helmet_sessions += 1
@@ -1432,6 +1438,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             "reviewed": decided,
             "human_reviewed": human_reviewed,
             "auto_approved": auto_approved,
+            "auto_out_of_scope": auto_out_of_scope,
             "review_completion_pct": review_completion_pct,
             "manual_overrides": manual_overrides,
             "manual_helmet_overrides": manual_helmet_overrides,
@@ -1880,6 +1887,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
                     "scope_reason": r.scope_reason if r else None,
                     "review_note": r.review_note if r else "",
                     "review_source": eff.source,
+                    "auto_review_reason": eff.auto_reason,
                     "final_helmet": sop_status.final_helmet,
                     "final_sop": sop_status.final_sop,
                     "operator_verdict": verdict,
@@ -2023,6 +2031,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             "final_sop",
             "operator_verdict",
             "scope_reason",
+            "auto_review_reason",
             "review_note",
             "machine_cleaned",
             "machine_labeled",
@@ -2061,6 +2070,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
                     "final_sop": row.get("final_sop"),
                     "operator_verdict": row.get("operator_verdict"),
                     "scope_reason": row.get("scope_reason"),
+                    "auto_review_reason": row.get("auto_review_reason"),
                     "review_note": _csv_safe_cell(row.get("review_note") or ""),
                     "machine_cleaned": machine.get("cleaned"),
                     "machine_labeled": machine.get("labeled"),

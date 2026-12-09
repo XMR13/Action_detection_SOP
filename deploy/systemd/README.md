@@ -169,6 +169,35 @@ value. Rerender the RTSP unit with the installer and restart the worker. The
 rule is off when `SOP_BLUE_ROLL_ARGS` is empty. Its exclusion counts are stored
 in the run configuration; old review records are unaffected.
 
+## Automatic roll scope (SOP_AUTO_SCOPE)
+
+The RTSP worker records each session's roll colour on entry and on exit
+(`appearance` in `checklist.json`). With `SOP_AUTO_SCOPE="1"` in
+`/etc/action-sop/web.env`, the website uses it (rule in
+`Action_Detection_SOP/roll_scope.py`, recomputed from the stored colours, so
+older sessions with `appearance` follow the current rule too):
+
+| Entry → exit | Website result |
+|---|---|
+| white → white | Di luar cakupan, source Otomatis (base paper, cleaned/labelled or not) |
+| blue → blue, or unclear entry with blue > white → blue | Di luar cakupan, Otomatis (wrapped before this area) |
+| brown/blue → white | Perlu ditinjau, even when the machine says Sesuai |
+| anything else | unchanged (auto-approve Sesuai, otherwise Perlu ditinjau) |
+
+A reviewer's decision always wins over the automatic one. The default is off;
+`--auto-scope` / `--no-auto-scope` override the environment when running the
+script by hand. `/api/config` reports `auto_scope_enabled`, and `/api/stats`
+counts `auto_out_of_scope`.
+
+Rollout:
+1. Deploy with the switch off and compare the shadow report with reviewers.
+2. Set `SOP_AUTO_SCOPE="1"` in `/etc/action-sop/web.env` **and**
+   `SOP_BLUE_ROLL_ARGS=""` in `/etc/action-sop/rtsp.env` (blue rolls are now
+   excluded by the scope rule after recording, instead of being dropped by the
+   blue gate), then restart `action-sop-rtsp` and `action-sop-web`.
+3. Rollback: `SOP_AUTO_SCOPE="0"` and restart `action-sop-web`. No stored data
+   changes in either direction.
+
 ## Short roll-session duration exclusion
 
 The RTSP service uses the runner's existing minimum session duration check.

@@ -16,6 +16,8 @@ class WebMvpSettings:
     auto_rescan_seconds: float = 0.0
     auto_approve_done_enabled: bool = True
     auto_approve_min_duration_s: float = 8.0
+    # Exclude/flag sessions from the roll's entry/exit colour (SOP_AUTO_SCOPE, default off).
+    auto_scope_enabled: bool = False
 
     #settings for disk
     #1. warning, jika lebih banyak dari 80%

@@ -1,19 +1,13 @@
 """
 Session-level roll appearance (colour on entry vs. on exit) for scope decisions.
 
-Shadow mode: the runner records the summary in checklist.json under ``appearance``;
-nothing here changes a session's SOP verdict yet.
+The runner records the summary in checklist.json under ``appearance``. The scope
+rule itself lives in ``roll_scope`` (pure Python); the website recomputes it from the
+stored colours and applies it only when ``SOP_AUTO_SCOPE`` is on.
 
 Why session level and not per frame: at RW3 a roll is cleaned while it is still white
 base paper and wrapped afterwards (kraft brown), so a white roll mid-session says
 nothing. Only the colour it leaves with tells whether it was wrapped here.
-
-Proposed scope (decided with the user on 7 Dec 2026):
-- white in  -> white out          : EXCLUDE_BASE_PAPER   (base paper never wrapped; label or not)
-- white in  -> brown/blue out     : SOP                  (wrapped at this station)
-- blue in   -> blue out           : EXCLUDE_BLUE_PREWRAPPED
-- brown/blue in -> white out      : NEEDS_REVIEW_UNWRAPPED (rare: wrapped roll unwrapped and re-checked)
-- anything else (brown->brown, unclear) : UNDECIDED (keep today's machine verdict)
 
 Colour ranges were calibrated on RW3 evidence frames (4 Dec 2026): kraft wrap
 H 14-22, S median 32-63, V 100-125; white base paper S median 8-19, V 150-165.
@@ -31,22 +25,27 @@ import cv2
 import numpy as np
 
 from Action_Detection_SOP.roll_color_gate import BLUE_HSV_LOWER, BLUE_HSV_UPPER
+from Action_Detection_SOP.roll_scope import (  # noqa: F401  (re-exported for callers/tests)
+    BLUE,
+    BROWN,
+    SCOPE_EXCLUDE_BASE_PAPER,
+    SCOPE_EXCLUDE_BLUE_PREWRAPPED,
+    SCOPE_NEEDS_REVIEW_UNWRAPPED,
+    SCOPE_SOP,
+    SCOPE_UNDECIDED,
+    UNCLEAR,
+    WHITE,
+    propose_scope,
+)
 from yolo_kit.types import Detection
 
-APPEARANCE_VERSION = 1
+# 2: proposed_scope adds the blue rule (unclear entry leaning blue -> blue exit).
+APPEARANCE_VERSION = 2
 
 BROWN_HSV_LOWER = (8, 25, 50)
 BROWN_HSV_UPPER = (30, 255, 230)
 WHITE_MAX_SATURATION = 25
 WHITE_MIN_VALUE = 110
-
-WHITE, BROWN, BLUE, UNCLEAR = "white", "brown", "blue", "unclear"
-
-SCOPE_SOP = "SOP"
-SCOPE_EXCLUDE_BASE_PAPER = "EXCLUDE_BASE_PAPER"
-SCOPE_EXCLUDE_BLUE_PREWRAPPED = "EXCLUDE_BLUE_PREWRAPPED"
-SCOPE_NEEDS_REVIEW_UNWRAPPED = "NEEDS_REVIEW_UNWRAPPED"
-SCOPE_UNDECIDED = "UNDECIDED"
 
 
 @dataclass(frozen=True)
@@ -134,21 +133,6 @@ def dominant_colour(fractions: Optional[ColourFractions], min_fraction: float) -
     return best[1] if best[0] >= min_fraction else UNCLEAR
 
 
-def propose_scope(entry: str, exit_: str) -> str:
-    """Map entry/exit colours to a proposed scope (see module docstring)."""
-    if exit_ == WHITE:
-        if entry == WHITE:
-            return SCOPE_EXCLUDE_BASE_PAPER
-        if entry in (BROWN, BLUE):
-            return SCOPE_NEEDS_REVIEW_UNWRAPPED
-        return SCOPE_UNDECIDED
-    if entry == WHITE and exit_ in (BROWN, BLUE):
-        return SCOPE_SOP
-    if entry == BLUE and exit_ == BLUE:
-        return SCOPE_EXCLUDE_BLUE_PREWRAPPED
-    return SCOPE_UNDECIDED
-
-
 def _median(samples: Sequence[ColourFractions]) -> Optional[ColourFractions]:
     if not samples:
         return None
@@ -200,5 +184,5 @@ class RollAppearanceTracker:
             "exit": {"colour": exit_colour, "fractions": exit_.as_dict() if exit_ else None},
             "frames_seen": self._frames_seen,
             "frames_measured": self._frames_measured,
-            "proposed_scope": propose_scope(entry_colour, exit_colour),
+            "proposed_scope": propose_scope(entry_colour, exit_colour, entry.as_dict() if entry else None),
         }

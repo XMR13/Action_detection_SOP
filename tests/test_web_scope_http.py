@@ -8,6 +8,7 @@ import json
 import socket
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -26,10 +27,10 @@ from Action_Detection_SOP.web_mvp.review_store import upsert_review
 HttpRequest = Callable[..., tuple[int, bytes]]
 
 
-@pytest.fixture
-def request_api(tmp_path: Path) -> Iterator[HttpRequest]:
+@contextmanager
+def _serve(tmp_path: Path, **overrides: object) -> Iterator[HttpRequest]:
     settings = WebMvpSettings(data_dir=tmp_path / "data", db_path=tmp_path / "reviews.sqlite3",
-                              ui_dir=tmp_path / "ui", admin_password="secret")
+                              ui_dir=tmp_path / "ui", admin_password="secret", **overrides)
     settings.ui_dir.mkdir()
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -59,6 +60,18 @@ def request_api(tmp_path: Path) -> Iterator[HttpRequest]:
             server.should_exit = True
             worker.join(timeout=5)
             assert not worker.is_alive(), "Local API did not stop"
+
+
+@pytest.fixture
+def request_api(tmp_path: Path) -> Iterator[HttpRequest]:
+    with _serve(tmp_path) as request:
+        yield request
+
+
+@pytest.fixture
+def request_api_auto_scope(tmp_path: Path) -> Iterator[HttpRequest]:
+    with _serve(tmp_path, auto_scope_enabled=True) as request:
+        yield request
 
 
 def _put_roll(request: HttpRequest, uid: str, cleaned: str = "UNKNOWN", labeled: str = "UNKNOWN") -> None:
@@ -430,3 +443,54 @@ def test_legacy_clips_remain_readable_without_building_an_extra_cache(request_ap
     assert request_api('GET', detail['clips'][0]['url'])[0] == 200
     assert not list((tmp_path / 'data').rglob('combined-*'))
     assert _json(request_api, '/api/sessions/legacy')['review_status'] == 'PENDING'
+
+
+def _appearance(entry: str, exit_: str) -> dict:
+    return {"version": 1, "mode": "shadow", "entry": {"colour": entry, "fractions": None},
+            "exit": {"colour": exit_, "fractions": None}}
+
+
+def test_auto_scope_counts_on_dashboard_queue_and_csv(request_api_auto_scope: HttpRequest) -> None:
+    request = request_api_auto_scope
+    for uid, entry, exit_ in [("base", "white", "white"), ("blue", "blue", "blue"),
+                              ("unwrapped", "brown", "white"), ("wrapped", "white", "brown")]:
+        code, body = request("PUT", f"/api/sessions/{uid}", {
+            "session_uid": uid, "session_id": uid, "start_date": "2026-09-30",
+            "sop_profile": "roll_sop_v1", "start_time_s": 100, "end_time_s": 145,
+            "cleaned": "DONE", "labeled": "DONE", "overall_status": "SESUAI SOP",
+            "appearance": _appearance(entry, exit_),
+        })
+        assert code == 200, body.decode()
+    assert _json(request, "/api/config")["auto_scope_enabled"] is True
+    stats = _json(request, "/api/stats")
+    assert (stats["out_of_scope"], stats["auto_out_of_scope"]) == (2, 2)
+    assert (stats["verdict_done"], stats["verdict_needs_review"], stats["auto_approved"]) == (1, 1, 1)
+    assert stats["compliance_pct"] == 100
+    detail = _json(request, "/api/sessions/base")
+    assert (detail["operator_verdict"], detail["review_source"], detail["auto_review_reason"]) == (
+        "OUT_OF_SCOPE", "AUTO", "auto_scope_base_paper")
+    unwrapped = _json(request, "/api/sessions/unwrapped")
+    assert (unwrapped["operator_verdict"], unwrapped["auto_review_reason"]) == (
+        "NEEDS_REVIEW", "auto_scope_unwrapped_needs_review")
+    rows = {row["session_uid"]: row for row in _json(request, "/api/sessions")["sessions"]}
+    assert rows["blue"]["auto_review_reason"] == "auto_scope_blue_prewrapped"
+    code, body = request("GET", "/api/sessions/export.csv?operator_verdict=OUT_OF_SCOPE")
+    assert code == 200
+    exported = {row["session_uid"]: row["auto_review_reason"] for row in csv.DictReader(io.StringIO(body.decode()))}
+    assert exported == {"base": "auto_scope_base_paper", "blue": "auto_scope_blue_prewrapped"}
+    # A reviewer can put the session back in scope.
+    assert request("PUT", "/api/sessions/base/review", {"review_status": "QUALIFIED"})[0] == 200
+    assert _json(request, "/api/sessions/base")["operator_verdict"] == "DONE"
+
+
+def test_auto_scope_off_by_default(request_api: HttpRequest) -> None:
+    code, body = request_api("PUT", "/api/sessions/base", {
+        "session_uid": "base", "session_id": "base", "start_date": "2026-09-30",
+        "sop_profile": "roll_sop_v1", "start_time_s": 100, "end_time_s": 145,
+        "cleaned": "DONE", "labeled": "DONE", "overall_status": "SESUAI SOP",
+        "appearance": _appearance("white", "white"),
+    })
+    assert code == 200, body.decode()
+    assert _json(request_api, "/api/config")["auto_scope_enabled"] is False
+    assert _json(request_api, "/api/sessions/base")["operator_verdict"] == "DONE"
+    assert _json(request_api, "/api/stats")["auto_out_of_scope"] == 0

@@ -302,3 +302,87 @@ def test_roll_auto_approve_requires_only_compliant_machine_result() -> None:
     assert approved_with_pending_review.status == "QUALIFIED"
     assert approved_with_pending_review.source == "AUTO"
     assert approved_with_pending_review.auto_reason == "roll_policy_pass"
+
+
+def _roll_with_appearance(entry: str, exit_: str, entry_fractions: dict | None = None) -> SimpleNamespace:
+    return _session({
+        "sop_profile": "roll_sop_v1", "cleaned": "DONE", "labeled": "DONE", "overall_status": "SESUAI SOP",
+        "appearance": {
+            "version": 1, "mode": "shadow",
+            "entry": {"colour": entry, "fractions": entry_fractions},
+            "exit": {"colour": exit_, "fractions": None},
+        },
+    })
+
+
+def _auto_scope(session: SimpleNamespace, review: ReviewRecord | None = None, *, enabled: bool = True):
+    return effective_review_for_session(
+        session=session, review=review, auto_approve_done_enabled=True,
+        auto_approve_min_duration_s=8.0, has_evidence=True, auto_scope_enabled=enabled,
+    )
+
+
+@pytest.mark.parametrize(("entry", "exit_", "fractions", "expected"), [
+    ("white", "white", None, ("OUT_OF_SCOPE", "AUTO", "auto_scope_base_paper")),
+    ("blue", "blue", None, ("OUT_OF_SCOPE", "AUTO", "auto_scope_blue_prewrapped")),
+    ("unclear", "blue", {"white": 0.11, "brown": 0.0, "blue": 0.25},
+     ("OUT_OF_SCOPE", "AUTO", "auto_scope_blue_prewrapped")),
+    # Machine says Sesuai, but a wrapped roll leaving white goes to a person.
+    ("brown", "white", None, ("PENDING", "PENDING", "auto_scope_unwrapped_needs_review")),
+    ("blue", "white", None, ("PENDING", "PENDING", "auto_scope_unwrapped_needs_review")),
+    # Everything else keeps today's auto-approval.
+    ("white", "brown", None, ("QUALIFIED", "AUTO", "roll_policy_pass")),
+    ("white", "blue", None, ("QUALIFIED", "AUTO", "roll_policy_pass")),
+    ("brown", "brown", None, ("QUALIFIED", "AUTO", "roll_policy_pass")),
+    ("unclear", "unclear", None, ("QUALIFIED", "AUTO", "roll_policy_pass")),
+])
+def test_auto_scope_on(entry: str, exit_: str, fractions: dict | None, expected: tuple[str, str, str]) -> None:
+    eff = _auto_scope(_roll_with_appearance(entry, exit_, fractions))
+    assert (eff.status, eff.source, eff.auto_reason) == expected
+
+
+@pytest.mark.parametrize(("entry", "exit_"), [("white", "white"), ("blue", "blue"), ("brown", "white")])
+def test_auto_scope_off_keeps_todays_behaviour(entry: str, exit_: str) -> None:
+    eff = _auto_scope(_roll_with_appearance(entry, exit_), enabled=False)
+    assert (eff.status, eff.source, eff.auto_reason) == ("QUALIFIED", "AUTO", "roll_policy_pass")
+    # The default (argument omitted) is off.
+    default = effective_review_for_session(
+        session=_roll_with_appearance(entry, exit_), review=None, auto_approve_done_enabled=True,
+        auto_approve_min_duration_s=8.0, has_evidence=True,
+    )
+    assert default == eff
+
+
+@pytest.mark.parametrize("status", ["QUALIFIED", "NOT_QUALIFIED", "OUT_OF_SCOPE"])
+def test_manual_review_wins_over_auto_scope(status: str) -> None:
+    review = ReviewRecord("uid", status, "", {}, "created", "updated")
+    eff = _auto_scope(_roll_with_appearance("white", "white"), review)
+    assert (eff.status, eff.source, eff.auto_reason) == (status, "MANUAL", None)
+
+
+def test_pending_placeholder_review_does_not_block_auto_scope() -> None:
+    eff = _auto_scope(_roll_with_appearance("white", "white"), _review({}))
+    assert (eff.status, eff.source) == ("OUT_OF_SCOPE", "AUTO")
+
+
+def test_auto_scope_applies_when_auto_approve_is_disabled() -> None:
+    session = _roll_with_appearance("white", "white")
+    eff = effective_review_for_session(
+        session=session, review=None, auto_approve_done_enabled=False,
+        auto_approve_min_duration_s=8.0, has_evidence=True, auto_scope_enabled=True,
+    )
+    assert (eff.status, eff.auto_reason) == ("OUT_OF_SCOPE", "auto_scope_base_paper")
+    in_scope = effective_review_for_session(
+        session=_roll_with_appearance("white", "brown"), review=None, auto_approve_done_enabled=False,
+        auto_approve_min_duration_s=8.0, has_evidence=True, auto_scope_enabled=True,
+    )
+    assert (in_scope.status, in_scope.auto_reason) == ("PENDING", "auto_approve_disabled")
+
+
+def test_auto_scope_ignores_missing_appearance_and_archived_sessions() -> None:
+    roll = _session({"sop_profile": "roll_sop_v1", "cleaned": "DONE", "labeled": "DONE",
+                     "overall_status": "SESUAI SOP"})
+    assert _auto_scope(roll).status == "QUALIFIED"
+    archived = _session({"operator_present": "DONE", "roi_dwell": "DONE", "helmet": "DONE",
+                         "appearance": {"entry": {"colour": "white"}, "exit": {"colour": "white"}}})
+    assert _auto_scope(archived).auto_reason == "archived_operator_session"

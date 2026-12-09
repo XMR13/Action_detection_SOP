@@ -17,6 +17,17 @@ def _default_data_dir() -> Path:
     return Path(env) if env else (Path.cwd() / "data")
 
 
+def _env_flag(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name, "").strip().lower()
+    if not raw:
+        return default
+    if raw in {"1", "true", "yes", "on"}:
+        return True
+    if raw in {"0", "false", "no", "off"}:
+        return False
+    raise SystemExit(f"{name} must be 0/1 (got {raw!r})")
+
+
 def _default_db_path(data_dir: Path) -> Path:
     return data_dir / "web_mvp.sqlite3"
 
@@ -48,6 +59,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Minimum session duration (seconds) before DONE can be auto-qualified.",
     )
     parser.add_argument(
+        "--auto-scope",
+        action=argparse.BooleanOptionalAction,
+        default=_env_flag("SOP_AUTO_SCOPE"),
+        help=(
+            "Decide scope from the roll's entry/exit colour: white->white and blue->blue are "
+            "out of scope, brown/blue->white needs review (env SOP_AUTO_SCOPE, default off)."
+        ),
+    )
+    parser.add_argument(
         "--disk-warning-used-pct",
         type=float,
         default=float(os.environ.get("SOP_DISK_WARNING_USED_PCT", "75.0")),
@@ -75,6 +95,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         auto_rescan_seconds=float(args.auto_rescan_seconds),
         auto_approve_done_enabled=not bool(args.disable_auto_approve_done),
         auto_approve_min_duration_s=float(args.auto_approve_min_duration_s),
+        auto_scope_enabled=bool(args.auto_scope),
         disk_warning_used_pct=float(args.disk_warning_used_pct),
         disk_critical_used_pct=float(args.disk_critical_used_pct),
     )

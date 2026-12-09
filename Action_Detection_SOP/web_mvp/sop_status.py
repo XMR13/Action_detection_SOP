@@ -3,6 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, Literal, Optional, Protocol, Tuple
 
+from Action_Detection_SOP.roll_scope import (
+    SCOPE_EXCLUDE_BASE_PAPER,
+    SCOPE_EXCLUDE_BLUE_PREWRAPPED,
+    SCOPE_NEEDS_REVIEW_UNWRAPPED,
+    scope_from_appearance,
+)
+
 from .review_store import ReviewRecord
 
 ARCHIVED_OPERATOR_PROFILE = "operator_mvp_a"
@@ -20,6 +27,12 @@ ROLL_OVERALL_STATUS_VALUES = {
     ROLL_OVERALL_NON_COMPLIANT,
     ROLL_OVERALL_UNKNOWN,
 }
+
+# Automatic scope decisions (SOP_AUTO_SCOPE). Values are stable API strings in
+# `auto_review_reason`; the UI maps them to Indonesian labels.
+AUTO_SCOPE_BASE_PAPER = "auto_scope_base_paper"
+AUTO_SCOPE_BLUE_PREWRAPPED = "auto_scope_blue_prewrapped"
+AUTO_SCOPE_UNWRAPPED = "auto_scope_unwrapped_needs_review"
 
 
 @dataclass(frozen=True)
@@ -129,7 +142,9 @@ def effective_review_for_session(
     auto_approve_done_enabled: bool,
     auto_approve_min_duration_s: float,
     has_evidence: bool,
+    auto_scope_enabled: bool = False,
 ) -> EffectiveReview:
+    """Manual decision first, then the automatic scope rule (if on), then auto-approval."""
     if review is not None:
         manual_status = str(review.review_status).upper()
         if manual_status == "OUT_OF_SCOPE":
@@ -141,6 +156,11 @@ def effective_review_for_session(
         # PENDING is not a final human decision. Let the automatic policy
         # evaluate the machine result instead of allowing an old placeholder
         # review row to keep an otherwise complete session pending forever.
+
+    if auto_scope_enabled and _is_roll_profile(session.checklist):
+        scoped = _auto_scope_review(session.checklist)
+        if scoped is not None:
+            return scoped
 
     if not auto_approve_done_enabled:
         return EffectiveReview(status="PENDING", source="PENDING", auto_reason="auto_approve_disabled")
@@ -155,6 +175,19 @@ def effective_review_for_session(
     if allow_auto:
         return EffectiveReview(status="QUALIFIED", source="AUTO", auto_reason=reason)
     return EffectiveReview(status="PENDING", source="PENDING", auto_reason=reason)
+
+
+def _auto_scope_review(checklist: Dict[str, Any]) -> Optional[EffectiveReview]:
+    """Scope decided from the stored roll entry/exit colour; None keeps today's policy."""
+    scope = scope_from_appearance(checklist.get("appearance"))
+    if scope == SCOPE_EXCLUDE_BASE_PAPER:
+        return EffectiveReview(status="OUT_OF_SCOPE", source="AUTO", auto_reason=AUTO_SCOPE_BASE_PAPER)
+    if scope == SCOPE_EXCLUDE_BLUE_PREWRAPPED:
+        return EffectiveReview(status="OUT_OF_SCOPE", source="AUTO", auto_reason=AUTO_SCOPE_BLUE_PREWRAPPED)
+    if scope == SCOPE_NEEDS_REVIEW_UNWRAPPED:
+        # Wrapped roll leaving white: a person decides, even when the machine says Sesuai.
+        return EffectiveReview(status="PENDING", source="PENDING", auto_reason=AUTO_SCOPE_UNWRAPPED)
+    return None
 
 
 class _RollSopPolicy:

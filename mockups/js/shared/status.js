@@ -30,6 +30,19 @@ export const operatorVerdict = (row) => {
 
 const scopeReasonLabel = (reason) => ({ PASSING_THROUGH: "Hanya melintas", ALREADY_WRAPPED: "Sudah dibungkus", OTHER: "Lainnya" }[reason] || "");
 
+// Automatic scope decisions from the roll's entry/exit colour (SOP_AUTO_SCOPE).
+export const autoScopeReasonLabel = (reason) => ({
+  auto_scope_base_paper: "Kertas dasar: masuk putih, keluar putih",
+  auto_scope_blue_prewrapped: "Sudah dibungkus biru saat masuk",
+  auto_scope_unwrapped_needs_review: "Masuk sudah dibungkus, keluar putih",
+}[String(reason || "")] || "");
+
+export const reviewSourceText = (row) => {
+  const label = reviewSourceLabel(row && row.review_source);
+  const reason = autoScopeReasonLabel(row && row.auto_review_reason);
+  return reason ? `${label} · ${reason}` : label;
+};
+
 export const verdictLabel = (verdict) => {
   if (verdict === "OUT_OF_SCOPE") return "Di luar cakupan SOP";
   if (verdict === "DONE") return "Sesuai SOP";
@@ -122,7 +135,8 @@ export const queueDecision = (row) => {
     className: verdictClass(verdict),
     steps: queueStepSummary(row),
     meta:
-      verdict === "OUT_OF_SCOPE" ? scopeReasonLabel(row.scope_reason) :
+      verdict === "OUT_OF_SCOPE" ? scopeReasonLabel(row.scope_reason) || autoScopeReasonLabel(row.auto_review_reason) :
+      autoScopeReasonLabel(row.auto_review_reason) ? autoScopeReasonLabel(row.auto_review_reason) :
       verdict === "NEEDS_REVIEW" && review !== "PENDING"
         ? "Keputusan review dan hasil SOP berbeda; periksa detail"
         : "",

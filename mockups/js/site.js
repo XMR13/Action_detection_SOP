@@ -42,7 +42,7 @@ import {
   operatorVerdict,
   verdictLabel,
   verdictClass,
-  reviewSourceLabel,
+  reviewSourceText,
   pillClassForReviewStatus,
   displayAlertStatus,
   pillClassForAlertStatus,
@@ -814,7 +814,7 @@ import {
             data-date="${escapeHtml(date)}"
             data-shift="${escapeHtml(shift)}"
             data-machine="${escapeHtml(machine === "UNKNOWN" ? "Bukti belum cukup" : verdictLabel(machine))}"
-            data-human="${escapeHtml(reviewSourceLabel(s.review_source))}"
+            data-human="${escapeHtml(reviewSourceText(s))}"
             data-final="${escapeHtml(decision.label)}"
             data-evidence="${escapeHtml(evidenceLabel)}"
           >
@@ -1249,7 +1249,7 @@ import {
     }
     if (reviewPill) {
       reviewPill.className = `pill ${pillClassForReviewStatus(review)}`;
-      reviewPill.textContent = reviewSourceLabel(payload.review_source);
+      reviewPill.textContent = reviewSourceText(payload);
     }
     if (finalPill) {
       finalPill.className = `pill ${verdictClass(verdict)}`;
@@ -1723,7 +1723,6 @@ import {
                 const uid = String(session.session_uid || "");
                 const sid = String(session.session_id || uid || "-");
                 const start = formatHmsFromIso(session.start_time_iso);
-                const source = String(session.review_source || "PENDING");
                 const remark =
                   Number(session.clip_count || 0) > 0
                     ? `${countFormat.format(Number(session.clip_count))} klip bukti`
@@ -1735,7 +1734,7 @@ import {
                     <td><strong>${escapeHtml(sid)}</strong></td>
                     <td>${start}</td>
                     <td>${dashboardSopPills(session)}</td>
-                    <td>${escapeHtml(reviewSourceLabel(source))}</td>
+                    <td>${escapeHtml(reviewSourceText(session))}</td>
                     <td>${escapeHtml(remark)}</td>
                     <td><a class="btn btn-compact action-inspect" href="${buildSessionDetailHref(uid)}">Lihat sesi</a></td>
                   </tr>

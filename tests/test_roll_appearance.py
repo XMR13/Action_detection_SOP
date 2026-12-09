@@ -108,3 +108,17 @@ def test_tracker_measures_largest_roll_and_resets() -> None:
     assert empty["entry"] == {"colour": UNCLEAR, "fractions": None}
     assert empty["proposed_scope"] == SCOPE_UNDECIDED
     assert empty["frames_seen"] == 0
+
+
+def test_tracker_applies_blue_rule_to_weak_blue_entry() -> None:
+    weak_blue = _frame((0, 0, 0))
+    weak_blue[20:45, 20:120] = BLUE_WRAP  # ~0.2 blue inside the inset crop, rest dark
+    tracker = RollAppearanceTracker(AppearanceConfig(entry_samples=2, exit_samples=2))
+    for frame in [weak_blue, weak_blue, _frame(BLUE_WRAP), _frame(BLUE_WRAP)]:
+        tracker.update(frame, [ROLL])
+    summary = tracker.summary()
+    assert summary["entry"]["colour"] == UNCLEAR
+    assert summary["entry"]["fractions"]["blue"] > summary["entry"]["fractions"]["white"]
+    assert summary["exit"]["colour"] == BLUE
+    assert summary["proposed_scope"] == SCOPE_EXCLUDE_BLUE_PREWRAPPED
+    assert summary["version"] == 2
