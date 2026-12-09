@@ -16,6 +16,11 @@ Rules (decided with the user, 7-9 Dec 2026):
                                      dominant threshold; blue wrapped here enters white)
 - brown/blue in -> white out      : NEEDS_REVIEW_UNWRAPPED (a person decides)
 - anything else (brown->brown, unclear) : UNDECIDED (keep the machine verdict)
+
+"White" means no wrap is visible: a reading stored as white whose brown or blue
+fraction is at least WRAP_VISIBLE_MIN_FRACTION counts as that wrap colour. On
+9 Dec three wrapped rolls (032181/032183/032187) left with brown 0.43-0.46 and
+white 0.46-0.49 and were stored as white; real base-paper exits read brown <= 0.01.
 """
 
 from __future__ import annotations
@@ -31,6 +36,9 @@ SCOPE_EXCLUDE_BLUE_PREWRAPPED = "EXCLUDE_BLUE_PREWRAPPED"
 SCOPE_NEEDS_REVIEW_UNWRAPPED = "NEEDS_REVIEW_UNWRAPPED"
 SCOPE_UNDECIDED = "UNDECIDED"
 
+# Same value as AppearanceConfig.dominant_min_fraction.
+WRAP_VISIBLE_MIN_FRACTION = 0.30
+
 
 def _entry_leans_blue(entry_fractions: Optional[Mapping[str, Any]]) -> bool:
     if not isinstance(entry_fractions, Mapping):
@@ -40,8 +48,26 @@ def _entry_leans_blue(entry_fractions: Optional[Mapping[str, Any]]) -> bool:
     return blue is not None and white is not None and blue > white
 
 
-def propose_scope(entry: str, exit_: str, entry_fractions: Optional[Mapping[str, Any]] = None) -> str:
-    """Map entry/exit colours (plus entry fractions for the blue rule) to a scope."""
+def visible_colour(colour: str, fractions: Optional[Mapping[str, Any]]) -> str:
+    """A white reading with a visible wrap (brown/blue >= threshold) counts as that wrap."""
+    if colour != WHITE or not isinstance(fractions, Mapping):
+        return colour
+    brown = _as_fraction(fractions.get("brown")) or 0.0
+    blue = _as_fraction(fractions.get("blue")) or 0.0
+    if max(brown, blue) < WRAP_VISIBLE_MIN_FRACTION:
+        return colour
+    return BROWN if brown >= blue else BLUE
+
+
+def propose_scope(
+    entry: str,
+    exit_: str,
+    entry_fractions: Optional[Mapping[str, Any]] = None,
+    exit_fractions: Optional[Mapping[str, Any]] = None,
+) -> str:
+    """Map entry/exit colours (plus their fractions) to a scope."""
+    entry = visible_colour(entry, entry_fractions)
+    exit_ = visible_colour(exit_, exit_fractions)
     if exit_ == WHITE:
         if entry == WHITE:
             return SCOPE_EXCLUDE_BASE_PAPER
@@ -65,7 +91,7 @@ def scope_from_appearance(appearance: Any) -> str:
     entry_colour, exit_colour = entry.get("colour"), exit_.get("colour")
     if entry_colour not in COLOURS or exit_colour not in COLOURS:
         return SCOPE_UNDECIDED
-    return propose_scope(entry_colour, exit_colour, entry.get("fractions"))
+    return propose_scope(entry_colour, exit_colour, entry.get("fractions"), exit_.get("fractions"))
 
 
 def _as_fraction(value: Any) -> Optional[float]:

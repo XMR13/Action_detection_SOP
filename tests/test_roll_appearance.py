@@ -121,4 +121,4 @@ def test_tracker_applies_blue_rule_to_weak_blue_entry() -> None:
     assert summary["entry"]["fractions"]["blue"] > summary["entry"]["fractions"]["white"]
     assert summary["exit"]["colour"] == BLUE
     assert summary["proposed_scope"] == SCOPE_EXCLUDE_BLUE_PREWRAPPED
-    assert summary["version"] == 2
+    assert summary["version"] == 3

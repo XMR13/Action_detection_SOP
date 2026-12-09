@@ -18,6 +18,7 @@ from Action_Detection_SOP.roll_scope import (
     WHITE,
     propose_scope,
     scope_from_appearance,
+    visible_colour,
 )
 
 
@@ -97,3 +98,52 @@ def test_stored_appearance_is_recomputed() -> None:
     assert scope_from_appearance(_appearance(WHITE, WHITE)) == SCOPE_EXCLUDE_BASE_PAPER
     assert scope_from_appearance(_appearance(BROWN, WHITE)) == SCOPE_NEEDS_REVIEW_UNWRAPPED
     assert scope_from_appearance(_appearance(WHITE, BROWN)) == SCOPE_SOP
+
+
+# Real readings from the Jetson, 9 Dec 2026.
+WRAPPED_EXITS_READ_WHITE = [
+    ("032181", {"white": 0.893, "brown": 0.002, "blue": 0.0}, {"white": 0.462, "brown": 0.46, "blue": 0.0}),
+    ("032183", {"white": 0.862, "brown": 0.051, "blue": 0.0}, {"white": 0.486, "brown": 0.437, "blue": 0.0}),
+    ("032187", {"white": 0.849, "brown": 0.005, "blue": 0.0}, {"white": 0.487, "brown": 0.428, "blue": 0.0}),
+]
+BASE_PAPER_EXITS = [
+    ("032089", {"white": 0.866, "brown": 0.017, "blue": 0.0}, {"white": 0.796, "brown": 0.007, "blue": 0.0}),
+    ("032145", {"white": 0.844, "brown": 0.001, "blue": 0.0}, {"white": 0.605, "brown": 0.0, "blue": 0.089}),
+    ("032178", {"white": 0.95, "brown": 0.0, "blue": 0.0}, {"white": 0.919, "brown": 0.0, "blue": 0.0}),
+]
+
+
+def _stored(entry_fractions: dict, exit_fractions: dict) -> dict:
+    return {"entry": {"colour": WHITE, "fractions": entry_fractions},
+            "exit": {"colour": WHITE, "fractions": exit_fractions}}
+
+
+@pytest.mark.parametrize(("session", "entry", "exit_"), WRAPPED_EXITS_READ_WHITE)
+def test_visible_brown_on_white_exit_is_wrapped(session: str, entry: dict, exit_: dict) -> None:
+    assert scope_from_appearance(_stored(entry, exit_)) == SCOPE_SOP, session
+
+
+@pytest.mark.parametrize(("session", "entry", "exit_"), BASE_PAPER_EXITS)
+def test_clean_white_exit_stays_base_paper(session: str, entry: dict, exit_: dict) -> None:
+    assert scope_from_appearance(_stored(entry, exit_)) == SCOPE_EXCLUDE_BASE_PAPER, session
+
+
+@pytest.mark.parametrize(("fractions", "expected"), [
+    ({"white": 0.5, "brown": 0.30, "blue": 0.0}, BROWN),
+    ({"white": 0.5, "brown": 0.29, "blue": 0.0}, WHITE),
+    ({"white": 0.4, "brown": 0.1, "blue": 0.35}, BLUE),
+    ({"white": 0.5, "brown": "x", "blue": None}, WHITE),
+    (None, WHITE),
+])
+def test_visible_colour(fractions: dict | None, expected: str) -> None:
+    assert visible_colour(WHITE, fractions) == expected
+
+
+def test_visible_colour_only_rewrites_white() -> None:
+    assert visible_colour(BROWN, {"white": 0.9, "brown": 0.0, "blue": 0.0}) == BROWN
+    assert visible_colour(UNCLEAR, {"white": 0.1, "brown": 0.29, "blue": 0.0}) == UNCLEAR
+
+
+def test_wrapped_entry_leaving_white_needs_review() -> None:
+    entry = {"white": 0.45, "brown": 0.40, "blue": 0.0}
+    assert scope_from_appearance(_stored(entry, {"white": 0.9, "brown": 0.0, "blue": 0.0})) == SCOPE_NEEDS_REVIEW_UNWRAPPED

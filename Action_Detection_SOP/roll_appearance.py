@@ -40,7 +40,8 @@ from Action_Detection_SOP.roll_scope import (  # noqa: F401  (re-exported for ca
 from yolo_kit.types import Detection
 
 # 2: proposed_scope adds the blue rule (unclear entry leaning blue -> blue exit).
-APPEARANCE_VERSION = 2
+# 3: a white reading with brown/blue >= 0.30 counts as wrapped (roll_scope.visible_colour).
+APPEARANCE_VERSION = 3
 
 BROWN_HSV_LOWER = (8, 25, 50)
 BROWN_HSV_UPPER = (30, 255, 230)
@@ -184,5 +185,10 @@ class RollAppearanceTracker:
             "exit": {"colour": exit_colour, "fractions": exit_.as_dict() if exit_ else None},
             "frames_seen": self._frames_seen,
             "frames_measured": self._frames_measured,
-            "proposed_scope": propose_scope(entry_colour, exit_colour, entry.as_dict() if entry else None),
+            "proposed_scope": propose_scope(
+                entry_colour,
+                exit_colour,
+                entry.as_dict() if entry else None,
+                exit_.as_dict() if exit_ else None,
+            ),
         }
