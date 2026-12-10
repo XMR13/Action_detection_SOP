@@ -45,15 +45,29 @@ def _serve(tmp_path: Path, **overrides: object) -> Iterator[HttpRequest]:
             root = f"http://127.0.0.1:{sock.getsockname()[1]}"
             auth = base64.b64encode(b"admin:secret").decode("ascii")
 
-            def request(method: str, path: str, payload: dict | bytes | None = None) -> tuple[int, bytes]:
+            def request(
+                method: str,
+                path: str,
+                payload: dict | bytes | None = None,
+                *,
+                include_headers: bool = False,
+            ) -> tuple[int, bytes] | tuple[int, bytes, dict[str, str]]:
                 body = payload if isinstance(payload, bytes) else None if payload is None else json.dumps(payload).encode()
                 req = Request(root + path, data=body, method=method,
                               headers={"Authorization": f"Basic {auth}", "Content-Type": "application/json"})
                 try:
                     with urlopen(req, timeout=5) as response:
-                        return response.status, response.read()
+                        response_body = response.read()
+                        if include_headers:
+                            headers = {key.lower(): value for key, value in response.headers.items()}
+                            return response.status, response_body, headers
+                        return response.status, response_body
                 except HTTPError as response:
-                    return response.code, response.read()
+                    response_body = response.read()
+                    if include_headers:
+                        headers = {key.lower(): value for key, value in (response.headers or {}).items()}
+                        return response.code, response_body, headers
+                    return response.code, response_body
 
             yield request
         finally:
@@ -494,3 +508,213 @@ def test_auto_scope_off_by_default(request_api: HttpRequest) -> None:
     assert _json(request_api, "/api/config")["auto_scope_enabled"] is False
     assert _json(request_api, "/api/sessions/base")["operator_verdict"] == "DONE"
     assert _json(request_api, "/api/stats")["auto_out_of_scope"] == 0
+
+
+def _get_sessions_xlsx(request: HttpRequest, path: str) -> tuple[bytes, dict[str, str]]:
+    code, body, headers = request("GET", path, include_headers=True)  # type: ignore[assignment]
+    assert code == 200, body.decode()
+    return body, headers
+
+
+def _read_sop_workbook(body: bytes) -> tuple[dict, dict]:
+    from test_sop_report import _Book, _detail_by_session
+
+    book = _Book(body)
+    _, summary_cells = book.sheet(1)
+    _, detail_cells = book.sheet(2)
+    return summary_cells, _detail_by_session(detail_cells)
+
+
+def _total_periode_values(summary_cells: dict) -> dict[str, object]:
+    for ref, (value, _style, _formula) in summary_cells.items():
+        if ref.startswith("B") and value == "TOTAL PERIODE":
+            row = int(ref[1:])
+            return {column: summary_cells[f"{column}{row}"][0] for column in ("D", "E", "F", "J")}
+    raise AssertionError("TOTAL PERIODE row not found in Ringkasan SOP sheet")
+
+
+def _summary_shift_row(summary_cells: dict, shift_number: int) -> int:
+    for ref, (value, _style, _formula) in summary_cells.items():
+        if ref.startswith("C") and isinstance(value, int) and value == shift_number:
+            row = int(ref[1:])
+            if f"D{row}" in summary_cells:
+                return row
+    raise AssertionError(f"Shift {shift_number} row not found in Ringkasan SOP sheet")
+
+
+def test_sessions_xlsx_export_content_type_filename_and_date_filter(
+    request_api: HttpRequest,
+) -> None:
+    _put_roll_at(
+        request_api, "xlsx_inrange", "2026-12-01T08:00:00+07:00",
+        cleaned="DONE", labeled="DONE", overall_status="SESUAI SOP",
+    )
+    _put_roll_at(
+        request_api, "xlsx_outofrange", "2026-12-03T08:00:00+07:00",
+        cleaned="DONE", labeled="DONE", overall_status="SESUAI SOP",
+    )
+
+    body, headers = _get_sessions_xlsx(
+        request_api,
+        "/api/sessions/export.xlsx?date_from=2026-12-01&date_to=2026-12-02",
+    )
+    assert headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    assert (
+        'filename="Laporan_SOP_RW3_2026-12-01_sd_2026-12-02.xlsx"'
+        in headers["content-disposition"]
+    )
+    assert body[:2] == b"PK"
+
+    _summary_cells, detail_by_session = _read_sop_workbook(body)
+    assert "xlsx_inrange" in detail_by_session
+    assert "xlsx_outofrange" not in detail_by_session
+
+
+def test_sessions_xlsx_export_excludes_manual_and_auto_out_of_scope(
+    request_api_auto_scope: HttpRequest,
+) -> None:
+    request = request_api_auto_scope
+    _put_roll_at(
+        request, "xlsx_included", "2026-12-01T08:00:00+07:00",
+        cleaned="DONE", labeled="DONE", overall_status="SESUAI SOP",
+        appearance=_appearance("white", "brown"),
+    )
+    _put_roll_at(
+        request, "xlsx_manual_oos", "2026-12-01T09:00:00+07:00",
+        cleaned="DONE", labeled="DONE", overall_status="SESUAI SOP",
+    )
+    assert request("PUT", "/api/sessions/xlsx_manual_oos/review", {
+        "review_status": "OUT_OF_SCOPE", "scope_reason": "ALREADY_WRAPPED",
+    })[0] == 200
+    _put_roll_at(
+        request, "xlsx_auto_oos", "2026-12-01T10:00:00+07:00",
+        cleaned="DONE", labeled="DONE", overall_status="SESUAI SOP",
+        appearance=_appearance("white", "white"),
+    )
+    assert _json(request, "/api/sessions/xlsx_manual_oos")["operator_verdict"] == "OUT_OF_SCOPE"
+    assert _json(request, "/api/sessions/xlsx_auto_oos")["operator_verdict"] == "OUT_OF_SCOPE"
+
+    body, _headers = _get_sessions_xlsx(
+        request,
+        "/api/sessions/export.xlsx?date_from=2026-12-01&date_to=2026-12-01",
+    )
+    _summary_cells, detail_by_session = _read_sop_workbook(body)
+    assert "xlsx_included" in detail_by_session
+    assert "xlsx_manual_oos" not in detail_by_session
+    assert "xlsx_auto_oos" not in detail_by_session
+
+
+def test_sessions_xlsx_export_auto_scope_unwrapped_then_manual_review(
+    request_api_auto_scope: HttpRequest,
+) -> None:
+    request = request_api_auto_scope
+    _put_roll_at(
+        request, "xlsx_unwrapped", "2026-12-01T08:00:00+07:00",
+        cleaned="DONE", labeled="DONE", overall_status="SESUAI SOP",
+        appearance=_appearance("brown", "white"),
+    )
+    path = "/api/sessions/export.xlsx?date_from=2026-12-01&date_to=2026-12-01"
+
+    body, _headers = _get_sessions_xlsx(request, path)
+    summary_cells, detail_by_session = _read_sop_workbook(body)
+    entry = detail_by_session["xlsx_unwrapped"]
+    assert entry["K"][0] == "Perlu ditinjau"
+    assert entry["L"][0] == "-"
+    shift_row = _summary_shift_row(summary_cells, 1)
+    perlu_before = summary_cells[f"J{shift_row}"][0]
+    assert perlu_before == 1
+    # The pending roll is listed beside its shift with its start time in K.
+    assert summary_cells[f"K{shift_row}"][0] is not None
+
+    assert request("PUT", "/api/sessions/xlsx_unwrapped/review", {
+        "review_status": "QUALIFIED",
+        "overrides": {"cleaned": "DONE", "labeled": "DONE"},
+    })[0] == 200
+
+    body, _headers = _get_sessions_xlsx(request, path)
+    summary_cells, detail_by_session = _read_sop_workbook(body)
+    entry = detail_by_session["xlsx_unwrapped"]
+    assert entry["K"][0] == "Sesuai SOP"
+    assert entry["L"][0] == "Reviewer"
+    shift_row = _summary_shift_row(summary_cells, 1)
+    assert summary_cells[f"J{shift_row}"][0] == perlu_before - 1
+    # A reviewed roll has left the K/L "Perlu ditinjau" list.
+    assert summary_cells[f"K{shift_row}"][0] is None
+
+
+def test_sessions_xlsx_export_unreviewed_machine_not_done_is_perlu_ditinjau(
+    request_api: HttpRequest,
+) -> None:
+    _put_roll_at(
+        request_api, "xlsx_machine_not_done", "2026-12-01T08:00:00+07:00",
+        cleaned="NOT_DONE", labeled="DONE", overall_status="TIDAK SESUAI SOP",
+    )
+    detail_api = _json(request_api, "/api/sessions/xlsx_machine_not_done")
+    assert detail_api["machine_sop"] == "NOT_DONE"
+    assert detail_api["operator_verdict"] == "NEEDS_REVIEW"
+
+    body, _headers = _get_sessions_xlsx(
+        request_api,
+        "/api/sessions/export.xlsx?date_from=2026-12-01&date_to=2026-12-01",
+    )
+    summary_cells, detail_by_session = _read_sop_workbook(body)
+    result = detail_by_session["xlsx_machine_not_done"]["K"][0]
+    assert result == "Perlu ditinjau"
+    assert result != "Tidak Sesuai SOP"
+    totals = _total_periode_values(summary_cells)
+    assert totals["D"] == 1
+    assert totals["F"] == 0
+    assert totals["J"] == 1
+
+
+def test_sessions_xlsx_export_totals_match_stats(
+    request_api_auto_scope: HttpRequest,
+) -> None:
+    request = request_api_auto_scope
+    _put_roll_at(
+        request, "xlsx_stats_done", "2026-12-01T08:00:00+07:00",
+        cleaned="DONE", labeled="DONE", overall_status="SESUAI SOP",
+        appearance=_appearance("white", "brown"),
+    )
+    _put_roll_at(
+        request, "xlsx_stats_not_done", "2026-12-01T09:00:00+07:00",
+        cleaned="NOT_DONE", labeled="DONE", overall_status="TIDAK SESUAI SOP",
+    )
+    assert request("PUT", "/api/sessions/xlsx_stats_not_done/review", {
+        "review_status": "NOT_QUALIFIED",
+    })[0] == 200
+    _put_roll_at(request, "xlsx_stats_pending", "2026-12-01T10:00:00+07:00")
+    _put_roll_at(
+        request, "xlsx_stats_manual_oos", "2026-12-01T11:00:00+07:00",
+        cleaned="DONE", labeled="DONE", overall_status="SESUAI SOP",
+    )
+    assert request("PUT", "/api/sessions/xlsx_stats_manual_oos/review", {
+        "review_status": "OUT_OF_SCOPE", "scope_reason": "ALREADY_WRAPPED",
+    })[0] == 200
+    _put_roll_at(
+        request, "xlsx_stats_auto_oos", "2026-12-01T12:00:00+07:00",
+        cleaned="DONE", labeled="DONE", overall_status="SESUAI SOP",
+        appearance=_appearance("white", "white"),
+    )
+
+    stats = _json(request, "/api/stats?date_from=2026-12-01&date_to=2026-12-01")
+    assert (
+        stats["total_sessions"], stats["out_of_scope"], stats["verdict_done"],
+        stats["verdict_not_done"], stats["verdict_needs_review"],
+    ) == (5, 2, 1, 1, 1)
+
+    body, _headers = _get_sessions_xlsx(
+        request,
+        "/api/sessions/export.xlsx?date_from=2026-12-01&date_to=2026-12-01",
+    )
+    summary_cells, detail_by_session = _read_sop_workbook(body)
+    assert set(detail_by_session) == {
+        "xlsx_stats_done", "xlsx_stats_not_done", "xlsx_stats_pending",
+    }
+    totals = _total_periode_values(summary_cells)
+    assert totals["D"] == stats["total_sessions"] - stats["out_of_scope"]
+    assert totals["E"] == stats["verdict_done"]
+    assert totals["F"] == stats["verdict_not_done"]
+    assert totals["J"] == stats["verdict_needs_review"]

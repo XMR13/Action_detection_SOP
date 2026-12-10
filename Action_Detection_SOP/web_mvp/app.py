@@ -36,6 +36,7 @@ from .review_store import (
 from .session_index import SessionArtifact, SessionIndex
 from .helmet_report import MAX_HELMET_XLSX_ALERTS, build_helmet_workbook
 from .settings import WebMvpSettings
+from .sop_report import MAX_SOP_XLSX_SESSIONS, build_sop_workbook
 from .sop_status import (
     ReviewOverrideError,
     evaluate_sop_status,
@@ -2090,6 +2091,48 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             content=buf.getvalue(),
             media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="sop_review_queue.csv"'},
+        )
+
+    @app.get("/api/sessions/export.xlsx")
+    def export_sessions_xlsx(
+        *,
+        date: Optional[str] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        shift: str = Query(default="ALL"),
+    ) -> Response:
+        rows, applied_date_from, applied_date_to, _ = _filtered_session_rows(
+            date=date,
+            date_from=date_from,
+            date_to=date_to,
+            review_status=None,
+            operator_verdict_filter=None,
+            evidence="ANY",
+            shift=shift,
+            sort="OLDEST",
+        )
+        if len(rows) > MAX_SOP_XLSX_SESSIONS:
+            raise HTTPException(
+                status_code=413,
+                detail=(
+                    f"Too many sessions for one workbook ({len(rows)} > "
+                    f"{MAX_SOP_XLSX_SESSIONS}). Narrow the date range."
+                ),
+            )
+
+        workbook = build_sop_workbook(
+            rows=rows,
+            applied_date_from=applied_date_from,
+            applied_date_to=applied_date_to,
+        )
+        return Response(
+            content=workbook.content,
+            media_type=(
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            ),
+            headers={
+                "Content-Disposition": f'attachment; filename="{workbook.filename}"',
+            },
         )
 
     @app.get("/api/sessions/{session_uid}")

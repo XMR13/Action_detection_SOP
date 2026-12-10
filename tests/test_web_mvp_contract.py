@@ -879,3 +879,37 @@ def test_alerts_xlsx_export_uses_filters_and_requires_auth(tmp_path: Path) -> No
         )
         assert confirmed.status_code == 200
         assert confirmed.content[:2] == b"PK"
+
+
+def test_sessions_xlsx_export_uses_filters_and_requires_auth(tmp_path: Path) -> None:
+    with _build_client(tmp_path) as client:
+        _put_min_session(
+            client,
+            session_uid="session_xlsx_001",
+            start_date="2026-06-29",
+            extra={
+                "start_time_iso": "2026-06-29T09:00:00+07:00",
+                "end_time_iso": "2026-06-29T09:01:00+07:00",
+            },
+        )
+
+        unauth = client.get(
+            "/api/sessions/export.xlsx",
+            params={"date_from": "2026-06-29", "date_to": "2026-06-30"},
+        )
+        assert unauth.status_code == 401
+
+        res = client.get(
+            "/api/sessions/export.xlsx",
+            headers=_auth_headers(),
+            params={"date_from": "2026-06-29", "date_to": "2026-06-30"},
+        )
+        assert res.status_code == 200
+        assert res.headers["content-type"].startswith(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        assert res.content[:2] == b"PK"
+        assert (
+            'filename="Laporan_SOP_RW3_2026-06-29_sd_2026-06-30.xlsx"'
+            in res.headers["content-disposition"]
+        )
