@@ -245,9 +245,9 @@ import {
     return "Semua tanggal · WIB";
   };
   const syncDashboardExportHref = () => {
-    const node = document.getElementById("dashboard-export-csv");
+    const node = document.getElementById("dashboard-export-xlsx");
     if (node instanceof HTMLAnchorElement) {
-      node.href = withDateApiQuery("/api/sessions/export.csv?sort=NEWEST");
+      node.href = withDateApiQuery("/api/sessions/export.xlsx");
     }
   };
   const setDashboardChartState = (state, message) => {

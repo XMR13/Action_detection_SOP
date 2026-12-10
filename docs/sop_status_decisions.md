@@ -218,3 +218,12 @@ Historical values are not reinterpreted as roll cleaning or labeling results.
 Implementation references: `Action_Detection_SOP/roll_sop_engine.py`,
 `Action_Detection_SOP/session.py`, `Action_Detection_SOP/sop_types.py`, `Action_Detection_SOP/runner_mvp.py`,
 `Action_Detection_SOP/web_mvp/sop_status.py`, and `Scripts/run_sop_mvp.py`.
+
+## Excel report (Laporan SOP)
+
+Dashboard "Download Excel" downloads `Laporan_SOP_<camera>_<from>_sd_<to>.xlsx` for the dashboard date range. It has two sheets: Ringkasan SOP and Detail Roll.
+Out-of-scope (Di luar cakupan) sessions are left out of the workbook entirely.
+It uses the same operator verdict as the website. Sesuai, Tidak Sesuai and Perlu ditinjau are taken from it with no separate rule, so its totals equal the dashboard minus Di luar cakupan.
+Perlu ditinjau rolls are listed beside their shift with start time and an empty "Hasil Verifikasi" column for manual checking. A roll reviewed on the website leaves that list at the next download.
+The file is generated fresh on every download.
+`/api/sessions/export.csv` remains available as an API.
