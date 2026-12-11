@@ -179,8 +179,8 @@ older sessions with `appearance` follow the current rule too):
 
 | Entry → exit | Website result |
 |---|---|
-| white → white | Di luar cakupan, source Otomatis (base paper, cleaned/labelled or not) |
-| blue → blue, or unclear entry with blue > white → blue | Di luar cakupan, Otomatis (wrapped before this area) |
+| white → white | Dikeluarkan dari SOP, source Otomatis (base paper, cleaned/labelled or not) |
+| any entry → blue exit, or weak blue at both ends | Dikeluarkan dari SOP, Otomatis (wrapped blue before this area) |
 | brown/blue → white | Perlu ditinjau, even when the machine says Sesuai |
 | anything else | unchanged (auto-approve Sesuai, otherwise Perlu ditinjau) |
 
@@ -197,6 +197,42 @@ Rollout:
    blue gate), then restart `action-sop-rtsp` and `action-sop-web`.
 3. Rollback: `SOP_AUTO_SCOPE="0"` and restart `action-sop-web`. No stored data
    changes in either direction.
+
+## Hide excluded sessions (SOP_HIDE_EXCLUDED)
+
+With `SOP_HIDE_EXCLUDED="1"` in `/etc/action-sop/web.env`, sessions whose
+effective review status is `OUT_OF_SCOPE` (Dikeluarkan dari SOP, manual or
+automatic) are hidden but kept: they are still recorded with their evidence
+and remain reachable by direct link (`/api/sessions/{session_uid}`), but they
+are left out by default of the dashboard, the review queue/cards and chart,
+and `GET /api/sessions`, `GET /api/sessions/export.csv` and
+`GET /api/sessions/export.xlsx`. `/api/stats` reports `hide_excluded: true`,
+`excluded_sessions` (the same count as `out_of_scope`), and an
+`in_scope_sessions`/`total_sessions` that no longer counts excluded rolls;
+`out_of_scope` and `auto_out_of_scope` stay in the response for admins and
+the screening. `/api/config` reports `hide_excluded_enabled`. The default is
+off (`"0"`); `--hide-excluded` / `--no-hide-excluded` override the environment
+when running the script by hand.
+
+Rollout:
+1. Back up `web_mvp.sqlite3` (the database configured in `web.env`).
+2. Set `SOP_HIDE_EXCLUDED="1"` in `/etc/action-sop/web.env`.
+3. Restart the web service: `sudo systemctl restart action-sop-web`.
+
+Rollback: set `SOP_HIDE_EXCLUDED="0"` and restart `action-sop-web`
+(`sudo systemctl restart action-sop-web`); no data changes are made in either
+direction — excluded sessions were only hidden, never deleted or rewritten.
+
+Note that dashboard totals drop for past dates when the switch is turned on,
+because excluded sessions are no longer counted in `total_sessions` for any
+date window.
+
+An admin can still list excluded sessions by adding `include_excluded=1`,
+for example `/api/sessions/export.csv?include_excluded=1&operator_verdict=OUT_OF_SCOPE`
+(plus `date`/`date_from`/`date_to` as needed). The `operator_verdict=OUT_OF_SCOPE`
+and `review_status=OUT_OF_SCOPE` filters only return rows together with
+`include_excluded=1`. On `export.xlsx`, `include_excluded=1` changes nothing:
+out-of-scope rolls are always left out of the SOP Excel workbook.
 
 ## Short roll-session duration exclusion
 
