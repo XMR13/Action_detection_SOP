@@ -40,10 +40,10 @@ def _appearance(entry: str, exit_: str, entry_fractions: Optional[dict[str, Any]
         (BROWN, WHITE, SCOPE_NEEDS_REVIEW_UNWRAPPED),
         (BLUE, WHITE, SCOPE_NEEDS_REVIEW_UNWRAPPED),
         (BROWN, BROWN, SCOPE_UNDECIDED),
-        (BROWN, BLUE, SCOPE_UNDECIDED),
+        (BROWN, BLUE, SCOPE_EXCLUDE_BLUE_PREWRAPPED),
         (UNCLEAR, WHITE, SCOPE_UNDECIDED),
         (WHITE, UNCLEAR, SCOPE_UNDECIDED),
-        (UNCLEAR, BLUE, SCOPE_UNDECIDED),  # no fractions -> no blue lean
+        (UNCLEAR, BLUE, SCOPE_EXCLUDE_BLUE_PREWRAPPED),
     ],
 )
 def test_scope_from_colours(entry: str, exit_: str, scope: str) -> None:
@@ -56,13 +56,13 @@ def test_scope_from_colours(entry: str, exit_: str, scope: str) -> None:
         # Blue rolls leaking past the 0.30 dominant threshold (7-9 Dec shadow data).
         ({"white": 0.11, "brown": 0.02, "blue": 0.23}, SCOPE_EXCLUDE_BLUE_PREWRAPPED),
         ({"white": 0.05, "brown": 0.0, "blue": 0.29}, SCOPE_EXCLUDE_BLUE_PREWRAPPED),
-        ({"white": 0.2, "brown": 0.1, "blue": 0.2}, SCOPE_UNDECIDED),  # tie is not "blue > white"
-        ({"white": 0.25, "brown": 0.1, "blue": 0.05}, SCOPE_UNDECIDED),
-        ({"white": "x", "blue": 0.2}, SCOPE_UNDECIDED),
-        ({"white": -1, "blue": 0.2}, SCOPE_UNDECIDED),
+        ({"white": 0.2, "brown": 0.1, "blue": 0.2}, SCOPE_EXCLUDE_BLUE_PREWRAPPED),
+        ({"white": 0.25, "brown": 0.1, "blue": 0.05}, SCOPE_EXCLUDE_BLUE_PREWRAPPED),
+        ({"white": "x", "blue": 0.2}, SCOPE_EXCLUDE_BLUE_PREWRAPPED),
+        ({"white": -1, "blue": 0.2}, SCOPE_EXCLUDE_BLUE_PREWRAPPED),
     ],
 )
-def test_unclear_entry_leaning_blue_with_blue_exit(fractions: dict[str, Any], scope: str) -> None:
+def test_unclear_entry_with_blue_exit_is_prewrapped(fractions: dict[str, Any], scope: str) -> None:
     assert propose_scope(UNCLEAR, BLUE, fractions) == scope
     assert scope_from_appearance(_appearance(UNCLEAR, BLUE, fractions)) == scope
 

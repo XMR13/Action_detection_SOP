@@ -10,16 +10,13 @@ Rules (decided with the user, 7-11 Dec 2026):
 - white in  -> white out          : EXCLUDE_BASE_PAPER (base paper never wrapped here,
                                      cleaned/labelled or not; no exceptions)
 - white in  -> brown out          : SOP (kraft-wrapped at this station)
-- white in  -> blue out           : EXCLUDE_BLUE_PREWRAPPED (user, 11 Dec: blue rolls are
-                                     wrapped before the area, never at this station)
-- blue in   -> blue out           : EXCLUDE_BLUE_PREWRAPPED
-- unclear in (blue > white) -> blue out : EXCLUDE_BLUE_PREWRAPPED (blue rolls read
-                                     blue 0.23-0.30 on entry, just under the 0.30
-                                     dominant threshold)
+- any -> blue out : EXCLUDE_BLUE_PREWRAPPED (user, 11 Dec: blue is never wrapped at this station)
 - weak blue at both ends          : EXCLUDE_BLUE_PREWRAPPED (blue >= WEAK_BLUE_MIN_FRACTION
                                      and blue > white at entry and exit, blue >= brown at
                                      exit; 10 Dec: six blue rolls read blue 0.21-0.29 at
-                                     one end and were missed by the 0.30 colour labels)
+                                     one end and were missed by the 0.30 colour labels;
+                                     now only matters when the exit is not a visible blue
+                                     (an unclear exit))
 - brown/blue in -> white out      : NEEDS_REVIEW_UNWRAPPED (a person decides)
 - anything else (brown->brown, unclear) : UNDECIDED (keep the machine verdict)
 
@@ -51,20 +48,12 @@ WRAP_VISIBLE_MIN_FRACTION = 0.30
 WEAK_BLUE_MIN_FRACTION = 0.20
 
 
-def _entry_leans_blue(entry_fractions: Mapping[str, Any] | None) -> bool:
-    if not isinstance(entry_fractions, Mapping):
-        return False
-    blue = _as_fraction(entry_fractions.get("blue"))
-    white = _as_fraction(entry_fractions.get("white"))
-    return blue is not None and white is not None and blue > white
-
-
 def _weak_blue_both_ends(
     entry_fractions: Mapping[str, Any] | None, exit_fractions: Mapping[str, Any] | None
 ) -> bool:
     """Blue is weak but leads white at both ends (and leads brown at exit).
 
-    A white entry (white >> blue) never matches; white -> blue is handled by propose_scope.
+    A white entry (white >> blue) never matches; a visible blue exit is handled by propose_scope.
     """
     if not isinstance(entry_fractions, Mapping) or not isinstance(
         exit_fractions, Mapping
@@ -119,10 +108,7 @@ def propose_scope(
 
         return SCOPE_UNDECIDED
 
-    if exit_ == BLUE and (
-        entry in (WHITE, BLUE)
-        or (entry == UNCLEAR and _entry_leans_blue(entry_fractions))
-    ):
+    if exit_ == BLUE:
         return SCOPE_EXCLUDE_BLUE_PREWRAPPED
 
     if _weak_blue_both_ends(entry_fractions, exit_fractions):
