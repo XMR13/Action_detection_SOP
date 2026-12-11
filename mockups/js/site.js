@@ -29,7 +29,7 @@ import {
   writeReviewContext,
   withReviewFilters,
   createPendingReviewNavigation,
-} from "./shared/review-navigation.js";
+} from "./shared/review-navigation.js?v=20261211-mom1";
 
 import { initAuthUi } from "./shared/auth.js";
 
@@ -53,6 +53,7 @@ import {
   queueDecision,
   hideExcludedFromStats,
   loadHideExcludedEnabled,
+  withTimeout,
   dashboardCompletionHint,
   dashboardTotalHint,
   buildTrendBuckets,
@@ -62,7 +63,7 @@ import {
   queueIncludeExcluded,
   detailReviewFeedback,
   excludedNoticeText,
-} from "./shared/status.js";
+} from "./shared/status.js?v=20261211-mom1";
 
 (function () {
   const countFormat = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
@@ -456,10 +457,14 @@ import {
     const shiftFilter = shiftSel instanceof HTMLSelectElement ? String(shiftSel.value || "ALL") : "ALL";
     const sort = sortSel instanceof HTMLSelectElement ? String(sortSel.value || "NEWEST") : "NEWEST";
     queuePageSize = pageSizeSel instanceof HTMLSelectElement ? readQueuePageSize() : queuePageSize;
-    if (includePagination) writeReviewContext("session", {
-      page: queuePage, page_size: queuePageSize, verdict: selectedVerdict,
-      evidence: evidenceFilter, shift: shiftFilter, sort,
-    });
+    if (includePagination) {
+      const contextValues = {
+        page: queuePage, page_size: queuePageSize, verdict: selectedVerdict,
+        evidence: evidenceFilter, shift: shiftFilter, sort,
+      };
+      if (showExcluded) contextValues.show_excluded = "1";
+      writeReviewContext("session", contextValues);
+    }
 
     const params = new URLSearchParams();
     if (includePagination) {
@@ -1174,13 +1179,14 @@ import {
       return;
     }
 
+    const detailConfigPromise = loadHideExcludedEnabled(() => apiFetchJson("/api/config"));
     let payload;
     try {
       payload = await apiFetchJson(`/api/sessions/${encodeURIComponent(sessionUid)}`);
     } catch (err) {
       return;
     }
-    const detailHideExcluded = await loadHideExcludedEnabled(() => apiFetchJson("/api/config"));
+    const detailHideExcluded = await detailConfigPromise;
     const excludedNotice = document.getElementById("detail-excluded-notice");
     if (excludedNotice instanceof HTMLElement) {
       const noticeText = excludedNoticeText(payload);
@@ -1801,46 +1807,100 @@ import {
   const body = document.body;
   applyDateSliceToStaticNav();
   if (body && body.classList.contains("page-review-queue")) {
-    const initQueue = async () => {
-      queueHideExcluded = await loadHideExcludedEnabled(() => apiFetchJson("/api/config"));
-      const statusSel = document.getElementById("queue-status");
-      const showExcludedField = document.getElementById("queue-show-excluded-field");
-      const showExcludedToggle = document.getElementById("queue-show-excluded");
-      if (showExcludedField instanceof HTMLElement) showExcludedField.hidden = !queueHideExcluded;
-      const queueShowExcluded = () =>
-        showExcludedToggle instanceof HTMLInputElement && showExcludedToggle.checked;
-      const syncQueueExcludedOption = () => {
-        if (!(statusSel instanceof HTMLSelectElement)) return;
-        const available = outOfScopeQueueOptionAvailable({
-          hideExcluded: queueHideExcluded,
-          showExcluded: queueShowExcluded(),
-        });
-        let option = statusSel.querySelector('option[value="OUT_OF_SCOPE"]');
-        if (available && !option) {
-          option = document.createElement("option");
-          option.value = "OUT_OF_SCOPE";
-          option.textContent = "Dikeluarkan dari SOP";
-          statusSel.appendChild(option);
-        }
-        if (!available && option) option.remove();
-        if (!available && statusSel.value === "OUT_OF_SCOPE") statusSel.value = "ALL";
-      };
-      // Remove the OUT_OF_SCOPE option before restoring the saved queue
-      // context or applying ?verdict=, so a stale value cannot be selected.
-      syncQueueExcludedOption();
-      document.getElementById("queue-load-retry")?.addEventListener("click", () => populateQueue());
-      bindStaleIndicator({ pillId: "stale-pill-queue", onRefresh: () => populateQueue() });
-      bindDateControls({
-        fromId: "queue-date-from",
-        toId: "queue-date-to",
-        applyId: "queue-date-apply",
-        clearId: "queue-date-clear",
-        labelId: "queue-active-date-slice",
-        onChange: () => {
+    const statusSel = document.getElementById("queue-status");
+    const showExcludedField = document.getElementById("queue-show-excluded-field");
+    const showExcludedToggle = document.getElementById("queue-show-excluded");
+    const queueShowExcluded = () =>
+      showExcludedToggle instanceof HTMLInputElement && showExcludedToggle.checked;
+    const syncQueueExcludedOption = () => {
+      if (!(statusSel instanceof HTMLSelectElement)) return;
+      const available = outOfScopeQueueOptionAvailable({
+        hideExcluded: queueHideExcluded,
+        showExcluded: queueShowExcluded(),
+      });
+      let option = statusSel.querySelector('option[value="OUT_OF_SCOPE"]');
+      if (available && !option) {
+        option = document.createElement("option");
+        option.value = "OUT_OF_SCOPE";
+        option.textContent = "Dikeluarkan dari SOP";
+        statusSel.appendChild(option);
+      }
+      if (!available && option) option.remove();
+      if (!available && statusSel.value === "OUT_OF_SCOPE") statusSel.value = "ALL";
+    };
+    // Bind every control immediately; do not block the queue on /api/config.
+    document.getElementById("queue-load-retry")?.addEventListener("click", () => populateQueue());
+    bindStaleIndicator({ pillId: "stale-pill-queue", onRefresh: () => populateQueue() });
+    bindDateControls({
+      fromId: "queue-date-from",
+      toId: "queue-date-to",
+      applyId: "queue-date-apply",
+      clearId: "queue-date-clear",
+      labelId: "queue-active-date-slice",
+      onChange: () => {
+        resetQueuePage();
+        populateQueue();
+      },
+    });
+    const evidenceSel = document.getElementById("queue-evidence");
+    const shiftSel = document.getElementById("queue-shift");
+    const sortSel = document.getElementById("queue-sort");
+    const pageSizeSel = document.getElementById("queue-page-size");
+    [statusSel, evidenceSel, shiftSel, sortSel, pageSizeSel].forEach((node) => {
+      if (node instanceof HTMLSelectElement) {
+        node.addEventListener("change", () => {
           resetQueuePage();
           populateQueue();
-        },
+        });
+      }
+    });
+    if (showExcludedToggle instanceof HTMLInputElement) {
+      showExcludedToggle.addEventListener("change", () => {
+        syncQueueExcludedOption();
+        resetQueuePage();
+        populateQueue();
       });
+    }
+    if (queuePagePrevBtn instanceof HTMLButtonElement) {
+      queuePagePrevBtn.addEventListener("click", () => {
+        if (queuePage <= 1) return;
+        queuePage -= 1;
+        populateQueue();
+      });
+    }
+    if (queuePageNextBtn instanceof HTMLButtonElement) {
+      queuePageNextBtn.addEventListener("click", () => {
+        queuePage += 1;
+        populateQueue();
+      });
+    }
+    queuePageSize = readQueuePageSize();
+    let hideExcludedApplied = false;
+    const applyLateHideExcluded = (hideExcluded) => {
+      if (!hideExcluded || hideExcludedApplied) return;
+      hideExcludedApplied = true;
+      queueHideExcluded = true;
+      if (showExcludedField instanceof HTMLElement) showExcludedField.hidden = false;
+      const verdictBefore = statusSel instanceof HTMLSelectElement ? statusSel.value : "";
+      syncQueueExcludedOption();
+      if (statusSel instanceof HTMLSelectElement && statusSel.value !== verdictBefore) {
+        populateQueue();
+      }
+    };
+    const initQueue = async () => {
+      const configPromise = loadHideExcludedEnabled(() => apiFetchJson("/api/config"));
+      const hideExcluded = await withTimeout(configPromise, 3000, false);
+      if (hideExcluded) {
+        hideExcludedApplied = true;
+        queueHideExcluded = true;
+        if (showExcludedField instanceof HTMLElement) showExcludedField.hidden = false;
+        if (showExcludedToggle instanceof HTMLInputElement) {
+          showExcludedToggle.checked = readReviewContext("session").show_excluded === "1";
+        }
+        // Sync before restoring the saved context or applying ?verdict=, so
+        // a stale OUT_OF_SCOPE cannot be selected with the toggle off.
+        syncQueueExcludedOption();
+      }
       queuePage = restoreQueueContext("session", {
         verdict: "queue-status", evidence: "queue-evidence", shift: "queue-shift",
         sort: "queue-sort", page_size: "queue-page-size",
@@ -1851,40 +1911,9 @@ import {
         if (options.includes(requestedVerdict)) statusSel.value = requestedVerdict;
         else if (requestedVerdict === "OUT_OF_SCOPE") statusSel.value = "ALL";
       }
-      const evidenceSel = document.getElementById("queue-evidence");
-      const shiftSel = document.getElementById("queue-shift");
-      const sortSel = document.getElementById("queue-sort");
-      const pageSizeSel = document.getElementById("queue-page-size");
-      [statusSel, evidenceSel, shiftSel, sortSel, pageSizeSel].forEach((node) => {
-        if (node instanceof HTMLSelectElement) {
-          node.addEventListener("change", () => {
-            resetQueuePage();
-            populateQueue();
-          });
-        }
-      });
-      if (showExcludedToggle instanceof HTMLInputElement) {
-        showExcludedToggle.addEventListener("change", () => {
-          syncQueueExcludedOption();
-          resetQueuePage();
-          populateQueue();
-        });
-      }
-      if (queuePagePrevBtn instanceof HTMLButtonElement) {
-        queuePagePrevBtn.addEventListener("click", () => {
-          if (queuePage <= 1) return;
-          queuePage -= 1;
-          populateQueue();
-        });
-      }
-      if (queuePageNextBtn instanceof HTMLButtonElement) {
-        queuePageNextBtn.addEventListener("click", () => {
-          queuePage += 1;
-          populateQueue();
-        });
-      }
       queuePageSize = readQueuePageSize();
       populateQueue();
+      if (!hideExcluded) configPromise.then(applyLateHideExcluded);
     };
     initQueue();
   }

@@ -156,6 +156,21 @@ export const loadHideExcludedEnabled = async (fetchConfig) => {
   }
 };
 
+// Resolve with the promise value, or with fallback on timeout or rejection.
+export const withTimeout = async (promise, ms, fallback) => {
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve(promise),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(fallback), ms); }),
+    ]);
+  } catch {
+    return fallback;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+};
+
 export const dashboardResolvedCount = (stats) => {
   const done = Number((stats && stats.verdict_done) || 0);
   const notDone = Number((stats && stats.verdict_not_done) || 0);

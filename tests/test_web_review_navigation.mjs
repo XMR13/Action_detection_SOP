@@ -86,7 +86,7 @@ globalThis.window = {
   location: new URL("http://localhost/review-queue.html?date_from=2026-10-08&date_to=2026-10-09#current"),
   history: { replaceState: (_state, _title, url) => { window.location = new URL(url, window.location); } },
 };
-const settings = { page: 2, page_size: 10, verdict: "NEEDS_REVIEW", evidence: "CLIP_THUMB", shift: "S3", sort: "NEEDS_REVIEW_FIRST" };
+const settings = { page: 2, page_size: 10, verdict: "NEEDS_REVIEW", evidence: "CLIP_THUMB", shift: "S3", sort: "NEEDS_REVIEW_FIRST", show_excluded: "1" };
 writeReviewContext("session", settings);
 const detail = new URL(buildSessionDetailHref("current"), window.location);
 assert.equal(detail.searchParams.get("queue_page"), "2");
@@ -107,6 +107,15 @@ window.location.search = "?verdict=OUT_OF_SCOPE";
 writeReviewContext("session", { ...settings, verdict: "ALL" });
 assert.equal(window.location.searchParams.has("verdict"), false);
 assert.equal(readReviewContext("session").verdict, "ALL");
+
+// The show-excluded toggle is part of the URL queue context (Back/refresh),
+// and is removed from the URL when the toggle is off.
+assert.equal(readReviewContext("session").show_excluded, "1");
+assert.equal(new URL(window.location.href).searchParams.get("queue_show_excluded"), "1");
+writeReviewContext("session", { page: 1, page_size: 50, verdict: "OUT_OF_SCOPE", evidence: "ANY", shift: "ALL", sort: "NEWEST" });
+assert.equal(new URL(window.location.href).searchParams.get("queue_show_excluded"), null);
+assert.equal(readReviewContext("session").show_excluded, "");
+assert.equal(readReviewContext("session").verdict, "OUT_OF_SCOPE");
 
 window.location = new URL("http://localhost/helmet-alerts.html?date_from=2026-10-08");
 writeReviewContext("alert", { page: 3, page_size: 20, status: "DISMISSED", sort: "OLDEST" });

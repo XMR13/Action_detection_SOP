@@ -15,6 +15,7 @@ import {
   resolveQueueVerdict,
   scopeReasonLabel,
   verdictLabel,
+  withTimeout,
 } from "../mockups/js/shared/status.js";
 
 const fmtCount = (value) => String(value);
@@ -115,6 +116,29 @@ assert.equal(resolveQueueVerdict("OUT_OF_SCOPE", { hideExcluded: false }), "OUT_
 assert.equal(resolveQueueVerdict("DONE", { hideExcluded: true }), "DONE");
 assert.equal(resolveQueueVerdict("NOPE", { hideExcluded: false }), "ALL");
 
+// The checked toggle state comes back from the URL queue context on
+// Back/refresh: a saved OUT_OF_SCOPE verdict is kept only when it was on.
+const queueValueFromContext = ({ context, hideExcluded }) => {
+  const showExcluded = context.show_excluded === "1";
+  return queueValueAfterRestoreAndUrl({ saved: context.verdict, hideExcluded, showExcluded });
+};
+assert.equal(
+  queueValueFromContext({ context: { verdict: "OUT_OF_SCOPE", show_excluded: "1" }, hideExcluded: true }),
+  "OUT_OF_SCOPE",
+);
+assert.equal(
+  queueValueFromContext({ context: { verdict: "OUT_OF_SCOPE", show_excluded: "" }, hideExcluded: true }),
+  "ALL",
+);
+assert.equal(
+  queueValueFromContext({ context: { verdict: "OUT_OF_SCOPE" }, hideExcluded: true }),
+  "ALL",
+);
+assert.equal(
+  queueValueFromContext({ context: { verdict: "OUT_OF_SCOPE", show_excluded: "1" }, hideExcluded: false }),
+  "OUT_OF_SCOPE",
+);
+
 // "Tampilkan sesi yang dikeluarkan" toggle: only with the switch on does it
 // add include_excluded=1 to the queue request.
 const queueQuery = ({ hideExcluded, showExcluded }) => {
@@ -157,6 +181,14 @@ assert.equal(
   false,
 );
 
+// withTimeout: value when in time, fallback on timeout and on rejection.
+assert.equal(await withTimeout(Promise.resolve(42), 1000, -1), 42);
+assert.equal(
+  await withTimeout(new Promise((resolve) => setTimeout(() => resolve(42), 50)), 5, -1),
+  -1,
+);
+assert.equal(await withTimeout(Promise.reject(new Error("offline")), 1000, -1), -1);
+
 // Excluded notice on the detail page, MANUAL and AUTO.
 assert.equal(
   excludedNoticeText({ excluded: true, excluded_source: "MANUAL", excluded_reason: "PASSING_THROUGH" }),
@@ -181,4 +213,4 @@ assert.equal(excludedNoticeText(null), "");
 assert.equal(verdictLabel("OUT_OF_SCOPE"), "Dikeluarkan dari SOP");
 assert.equal(scopeReasonLabel("OTHER"), "Lainnya");
 
-console.log("Hide-excluded dashboard, trend, queue, toggle, detail feedback, config, and notice passed.");
+console.log("Hide-excluded dashboard, trend, queue, toggle context, timeout, detail feedback, config, and notice passed.");
