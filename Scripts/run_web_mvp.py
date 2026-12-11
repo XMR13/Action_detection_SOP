@@ -63,8 +63,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         action=argparse.BooleanOptionalAction,
         default=_env_flag("SOP_AUTO_SCOPE"),
         help=(
-            "Decide scope from the roll's entry/exit colour: white->white and blue->blue are "
-            "out of scope, brown/blue->white needs review (env SOP_AUTO_SCOPE, default off)."
+            "Decide scope from the roll's entry/exit colour: white->white and any blue exit are excluded, "
+            "brown/blue->white needs review (env SOP_AUTO_SCOPE, default off)."
+        ),
+    )
+    parser.add_argument(
+        "--hide-excluded",
+        action=argparse.BooleanOptionalAction,
+        default=_env_flag("SOP_HIDE_EXCLUDED"),
+        help=(
+            "Hide excluded (OUT_OF_SCOPE) sessions from session lists, exports and dashboard totals "
+            "(env SOP_HIDE_EXCLUDED, default off)."
         ),
     )
     parser.add_argument(
@@ -96,6 +105,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         auto_approve_done_enabled=not bool(args.disable_auto_approve_done),
         auto_approve_min_duration_s=float(args.auto_approve_min_duration_s),
         auto_scope_enabled=bool(args.auto_scope),
+        hide_excluded_enabled=bool(args.hide_excluded),
         disk_warning_used_pct=float(args.disk_warning_used_pct),
         disk_critical_used_pct=float(args.disk_critical_used_pct),
     )

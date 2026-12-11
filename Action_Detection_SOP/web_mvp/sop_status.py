@@ -105,12 +105,12 @@ def validate_roll_review_decision(
     _require_roll_checklist(session.checklist)
     if review_status == "OUT_OF_SCOPE":
         if scope_reason not in {"PASSING_THROUGH", "ALREADY_WRAPPED", "OTHER"}:
-            raise ReviewOverrideError("Pilih alasan di luar cakupan SOP")
+            raise ReviewOverrideError("Pilih alasan dikeluarkan dari SOP")
         if scope_reason == "OTHER" and not review_note.strip():
             raise ReviewOverrideError("Tuliskan penjelasan untuk alasan Lainnya")
         return
     if scope_reason is not None:
-        raise ReviewOverrideError("Alasan di luar cakupan hanya berlaku untuk keputusan Di luar cakupan SOP")
+        raise ReviewOverrideError("Alasan dikeluarkan hanya berlaku untuk keputusan Keluarkan dari SOP")
     if review_status == "PENDING":
         return
     candidate = ReviewRecord(
