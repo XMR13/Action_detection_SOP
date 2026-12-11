@@ -1349,6 +1349,11 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             sop_status = evaluate_sop_status(session=s, review=r)
             eff = _effective_review_for_web(session=s, review=r, settings=settings)
             status = eff.status
+            if settings.hide_excluded_enabled and status == "OUT_OF_SCOPE":
+                out_of_scope += 1
+                if eff.source == "AUTO":
+                    auto_out_of_scope += 1
+                continue
             verdict = operator_verdict(review_status=status, final_sop=sop_status.final_sop)
             if verdict == "OUT_OF_SCOPE":
                 out_of_scope += 1
@@ -2118,6 +2123,10 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
         shift: str = Query(default="ALL"),
         include_excluded: bool = False,
     ) -> Response:
+        # include_excluded is accepted for URL parity but always ignored here:
+        # sop_report drops OUT_OF_SCOPE rows from the workbook, so passing them
+        # through would only inflate the MAX_SOP_XLSX_SESSIONS 413 check.
+        _ = include_excluded
         rows, applied_date_from, applied_date_to, _ = _filtered_session_rows(
             date=date,
             date_from=date_from,
@@ -2127,7 +2136,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             evidence="ANY",
             shift=shift,
             sort="OLDEST",
-            include_excluded=include_excluded,
+            include_excluded=False,
         )
         if len(rows) > MAX_SOP_XLSX_SESSIONS:
             raise HTTPException(

@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+import Action_Detection_SOP.web_mvp.app as web_app_module
+
 uvicorn = pytest.importorskip("uvicorn")
 pytest.importorskip("fastapi")
 
@@ -85,6 +87,16 @@ def test_switch_off_unchanged(request_hide_off: HttpRequest) -> None:
     assert stats["excluded_sessions"] == 2
     assert stats["hide_excluded"] is False
     assert stats["in_scope_sessions"] == 3
+    # Switch off: every counter keeps today's values (excluded rolls counted).
+    assert stats["reviewed"] == 4
+    assert stats["human_reviewed"] == 2
+    assert (
+        stats["machine_sop_done"] + stats["machine_sop_not_done"] + stats["machine_sop_unknown"]
+    ) == 5
+    assert (
+        stats["final_sop_done"] + stats["final_sop_not_done"] + stats["final_sop_unknown"]
+    ) == 3
+    assert stats["auto_out_of_scope"] == 1
     assert _json(request_hide_off, "/api/config")["hide_excluded_enabled"] is False
 
 
@@ -128,7 +140,39 @@ def test_switch_on_hides_excluded_from_list_csv_xlsx_and_stats(
     assert stats["in_scope_sessions"] == 3
     assert stats["review_completion_pct"] == pytest.approx(200.0 / 3.0)
     assert stats["hide_excluded"] is True
+    # Switch on: every count leaves excluded sessions out (except the OOS trio).
+    assert stats["pending"] == 1
+    assert stats["approved"] == 1
+    assert stats["rejected"] == 1
+    assert stats["reviewed"] == 2
+    assert stats["human_reviewed"] == 1
+    assert stats["auto_approved"] == 1
+    assert (
+        stats["machine_sop_done"] + stats["machine_sop_not_done"] + stats["machine_sop_unknown"]
+    ) == 3
+    assert (
+        stats["final_sop_done"] + stats["final_sop_not_done"] + stats["final_sop_unknown"]
+    ) == 3
+    assert stats["out_of_scope"] == 2
+    assert stats["auto_out_of_scope"] == 1
     assert _json(request_hide_on, "/api/config")["hide_excluded_enabled"] is True
+
+
+def test_xlsx_include_excluded_ignored_and_not_counted_toward_limit(
+    request_hide_on: HttpRequest, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _populate(request_hide_on)
+    base = "/api/sessions/export.xlsx?date_from=2026-09-01&date_to=2026-10-01"
+    # Same 3 sessions with and without include_excluded=1.
+    for path in (base, base + "&include_excluded=1"):
+        body, _headers = _get_sessions_xlsx(request_hide_on, path)
+        _summary_cells, detail_by_session = _read_sop_workbook(body)
+        assert set(detail_by_session) == {"sesuai", "tidak_sesuai", "perlu_ditinjau"}
+    # Excluded rows must not count toward the workbook session limit:
+    # with the limit lowered to 3, honouring include_excluded would 413 (5 rows).
+    monkeypatch.setattr(web_app_module, "MAX_SOP_XLSX_SESSIONS", 3)
+    code, body = request_hide_on("GET", base + "&include_excluded=1")
+    assert code == 200, body.decode(errors="ignore")
 
 
 def test_switch_on_empty_stats(request_hide_on: HttpRequest) -> None:
