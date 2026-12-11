@@ -1,8 +1,8 @@
 @import url("./foundation.css?v=20261207b");
 @import url("./portal-core.css");
 @import url("./portal-pages.css");
-@import url("./page-queue.css?v=20261207b");
-@import url("./page-detail.css?v=20260930-scope-review");
+@import url("./page-queue.css?v=20261211-mom1");
+@import url("./page-detail.css?v=20261211-mom1");
 @import url("./portal-states.css");
 
 .page-helmet-alerts .alert-name {
