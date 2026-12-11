@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -31,6 +32,14 @@ class SessionArtifact:
     paths: SessionPaths
 
 
+def _file_stamp(path: Path) -> Optional[Tuple[int, int, int]]:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size, st.st_ino)
+
+
 def _safe_read_json(path: Path) -> Dict[str, Any]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -39,6 +48,26 @@ def _safe_read_json(path: Path) -> Dict[str, Any]:
     except json.JSONDecodeError:
         return {}
     return payload if isinstance(payload, dict) else {}
+
+
+def _nested_sessions_roots(data_dir: Path, *, skip: Path) -> List[Path]:
+    """Every folder named "sessions" under data_dir, like data_dir.glob("**/sessions").
+
+    The walk does not descend into `skip` (the direct sessions root, scanned
+    separately): it holds every session folder, so walking it only to skip it
+    afterwards cost a full listing of the whole history on each rescan.
+    """
+    roots: List[Path] = []
+    for dirpath, dirnames, _files in os.walk(data_dir, followlinks=True):
+        here = Path(dirpath)
+        for name in list(dirnames):
+            child = here / name
+            if child == skip:
+                dirnames.remove(name)
+                continue
+            if name == "sessions":
+                roots.append(child)
+    return sorted(roots)
 
 
 def _iter_session_dirs(data_dir: Path) -> Iterable[Tuple[str, Path, Path]]:
@@ -66,7 +95,7 @@ def _iter_session_dirs(data_dir: Path) -> Iterable[Tuple[str, Path, Path]]:
 
     # Also support nested copied run-output folders:
     # <data_dir>/<any_parent>/sessions/<date>/session_<id>/
-    for sessions_root in sorted(data_dir.glob("**/sessions")):
+    for sessions_root in _nested_sessions_roots(data_dir, skip=direct_sessions_root):
         if not sessions_root.is_dir():
             continue
         # Skip the already-scanned direct root to avoid duplicates.
@@ -84,9 +113,21 @@ def _iter_session_dirs(data_dir: Path) -> Iterable[Tuple[str, Path, Path]]:
                     out.append((date, child, run_root))
 
     # Deduplicate by absolute session path in case two globs resolve to same dir.
+    # Resolve each date folder once instead of every session folder (a full
+    # resolve costs one lstat per path component); symlinked session folders
+    # are still resolved individually.
     unique: Dict[str, Tuple[str, Path, Path]] = {}
+    resolved_parents: Dict[Path, Path] = {}
     for date, session_dir, run_root in out:
-        unique[str(session_dir.resolve())] = (date, session_dir, run_root)
+        if session_dir.is_symlink():
+            key = str(session_dir.resolve())
+        else:
+            parent = session_dir.parent
+            resolved_parent = resolved_parents.get(parent)
+            if resolved_parent is None:
+                resolved_parent = resolved_parents[parent] = parent.resolve()
+            key = str(resolved_parent / session_dir.name)
+        unique[key] = (date, session_dir, run_root)
     return list(unique.values())
 
 
@@ -122,6 +163,9 @@ class SessionIndex:
         self._lock = threading.Lock()
         self._by_uid: Dict[str, SessionArtifact] = {}
         self._last_scan_utc: Optional[str] = None
+        # session folder -> (checklist stamp, evidence stamp, date, run_root, artifact).
+        # A rescan re-reads only sessions whose JSON files changed.
+        self._known: Dict[str, Tuple[Any, Any, str, Path, SessionArtifact]] = {}
 
     @property
     def data_dir(self) -> Path:
@@ -134,8 +178,25 @@ class SessionIndex:
 
     def refresh(self) -> None:
         by_uid: Dict[str, SessionArtifact] = {}
+        known: Dict[str, Tuple[Any, Any, str, Path, SessionArtifact]] = {}
+        previous = self._known
         for date, session_dir, run_root in _iter_session_dirs(self._data_dir):
             checklist_path = session_dir / "checklist.json"
+            checklist_stamp = _file_stamp(checklist_path)
+            evidence_stamp = _file_stamp(session_dir / "evidence.json")
+            cached = previous.get(str(session_dir))
+            if (
+                cached is not None
+                and checklist_stamp is not None
+                and cached[0] == checklist_stamp
+                and cached[1] == evidence_stamp
+                and cached[2] == date
+                and cached[3] == run_root
+            ):
+                artifact = cached[4]
+                by_uid[artifact.session_uid] = artifact
+                known[str(session_dir)] = cached
+                continue
             checklist = _safe_read_json(checklist_path)
             # Ignore empty, partial, malformed, or non-object checklist data.
             if not checklist:
@@ -168,7 +229,7 @@ class SessionIndex:
                 evidence_json=session_dir / "evidence.json",
             )
             evidence = _safe_read_json(paths.evidence_json)
-            by_uid[session_uid] = SessionArtifact(
+            artifact = SessionArtifact(
                 session_uid=session_uid,
                 date=date,
                 session_id=session_id,
@@ -176,10 +237,13 @@ class SessionIndex:
                 evidence=evidence,
                 paths=paths,
             )
+            by_uid[session_uid] = artifact
+            known[str(session_dir)] = (checklist_stamp, evidence_stamp, date, run_root, artifact)
 
         with self._lock:
             self._by_uid = by_uid
             self._last_scan_utc = _utc_now_iso()
+        self._known = known
 
     def get(self, session_uid: str) -> Optional[SessionArtifact]:
         with self._lock:

@@ -5,13 +5,18 @@ import math
 import csv
 import io
 import shutil
+import stat as stat_module
 import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Literal, Optional, Tuple
 import re
 from datetime import datetime, date as Date
+import copy
+import functools
+from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 import uuid
 
@@ -62,7 +67,7 @@ def _parse_iso_ts(value: Any) -> float:
     return as_wib(dt).timestamp() if dt is not None else 0.0
 
 
-def _shift_fields_from_isos(*, start_iso: Any, end_iso: Any) -> Dict[str, Any]:
+def _compute_shift_fields_from_isos(start_iso: Any, end_iso: Any) -> Dict[str, Any]:
     start_dt = parse_iso_datetime(start_iso) or parse_iso_datetime(end_iso)
     if start_dt is None:
         return {}
@@ -71,6 +76,20 @@ def _shift_fields_from_isos(*, start_iso: Any, end_iso: Any) -> Dict[str, Any]:
     if assignment is None:
         return {}
     return assignment.to_iso_fields()
+
+
+# Every request filters the whole session history by shift date, so the shift
+# of every stored session is looked up on every call. Shift windows are fixed
+# in code, so the result depends only on the two timestamps: cache it.
+_cached_shift_fields_from_isos = functools.lru_cache(maxsize=262_144)(_compute_shift_fields_from_isos)
+
+
+def _shift_fields_from_isos(*, start_iso: Any, end_iso: Any) -> Dict[str, Any]:
+    try:
+        fields = _cached_shift_fields_from_isos(start_iso, end_iso)
+    except TypeError:  # unhashable values in a malformed record
+        fields = _compute_shift_fields_from_isos(start_iso, end_iso)
+    return dict(fields)  # callers get their own copy of the cached dict
 
 
 def _record_shift_fields(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -514,14 +533,84 @@ def _session_storage_breakdown(sessions: List[SessionArtifact]) -> Dict[str, Any
     }
 
 
+# A session row checks its evidence files 3-4 times (review evidence, clip
+# count, first clip), each time resolving paths on disk. Inside one request
+# (see _evidence_check_scope) each answer is remembered, so the disk is checked
+# once per file. Nothing is kept between requests: retention can delete a
+# video at any time and the next request must see that.
+_evidence_check_memo: ContextVar[Optional[Dict[Tuple[Any, ...], Any]]] = ContextVar(
+    "evidence_check_memo", default=None
+)
+
+
+@contextmanager
+def _evidence_check_scope() -> Iterator[None]:
+    token = _evidence_check_memo.set({})
+    try:
+        yield
+    finally:
+        _evidence_check_memo.reset(token)
+
+
+def _with_evidence_check_scope(fn: Any) -> Any:
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        with _evidence_check_scope():
+            return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def _remember_evidence_check(key: Tuple[Any, ...], compute: Any) -> Any:
+    memo = _evidence_check_memo.get()
+    if memo is None:
+        return compute()
+    if key not in memo:
+        memo[key] = compute()
+    return memo[key]
+
+
 def _single_evidence_video(session: SessionArtifact) -> Optional[Dict[str, Any]]:
+    video = session.evidence.get("video")
+    if not isinstance(video, dict) or not isinstance(video.get("file"), str):
+        return None
+    key = ("video", str(session.paths.session_dir), session.session_uid,
+           json.dumps(video, sort_keys=True, default=str))
+    result = _remember_evidence_check(key, lambda: _compute_single_evidence_video(session))
+    return copy.deepcopy(result) if result is not None else None  # callers may change their copy
+
+
+def _session_file_path(session: SessionArtifact, rel_path: str) -> Path:
+    """Path of a file inside the session folder, for existence checks.
+
+    Plain relative paths with no symlink inside the session folder skip the two
+    full-path resolves of _safe_session_dir (one lstat per path component each),
+    which dominated the session list on long date ranges. Anything else (.., an
+    absolute path, a symlink) still goes through _safe_session_dir.
+    """
+    parts = rel_path.split("/")
+    if rel_path and not rel_path.startswith("/") and all(p not in ("", ".", "..") for p in parts):
+        path = session.paths.session_dir
+        for part in parts:
+            path = path / part
+            if path.is_symlink():
+                break
+        else:
+            return path
+    return _safe_session_dir(session.paths.session_dir, session, rel_path)
+
+
+def _compute_single_evidence_video(session: SessionArtifact) -> Optional[Dict[str, Any]]:
     video = session.evidence.get("video")
     if not isinstance(video, dict) or not isinstance(video.get("file"), str):
         return None
     try:
         relative = video["file"].replace("\\", "/")
-        path = _safe_session_dir(session.paths.session_dir, session, relative)
-        if path.suffix.lower() != ".webm" or not path.is_file() or path.stat().st_size <= 0:
+        path = _session_file_path(session, relative)
+        if path.suffix.lower() != ".webm":
+            return None
+        stat = path.stat()
+        if not stat_module.S_ISREG(stat.st_mode) or stat.st_size <= 0:
             return None
         duration = float(video["duration_s"])
         fps = float(video["fps"])
@@ -540,7 +629,6 @@ def _single_evidence_video(session: SessionArtifact) -> Optional[Dict[str, Any]]
             source_time = float(event["source_time_s"])
             if not math.isfinite(source_time) or not math.isfinite(position) or not 0 <= position < duration:
                 return None
-        stat = path.stat()
         url = f"/media/{session.session_uid}/{relative}?v={stat.st_size}-{stat.st_mtime_ns}"
         return {"file": relative, "url": url, "playback_url": url,
                 "fps": fps, "frame_count": int(count), "duration_s": duration,
@@ -552,8 +640,13 @@ def _single_evidence_video(session: SessionArtifact) -> Optional[Dict[str, Any]]
 
 
 def _legacy_clip_file_exists(session: SessionArtifact, rel_file: str) -> bool:
+    key = ("clip", str(session.paths.session_dir), rel_file)
+    return bool(_remember_evidence_check(key, lambda: _compute_legacy_clip_file_exists(session, rel_file)))
+
+
+def _compute_legacy_clip_file_exists(session: SessionArtifact, rel_file: str) -> bool:
     try:
-        path = _safe_session_dir(session.paths.session_dir, session, rel_file)
+        path = _session_file_path(session, rel_file)
     except (HTTPException, TypeError, ValueError, RuntimeError, OSError):
         return False
     return path.is_file()
@@ -833,6 +926,12 @@ def _validate_date_ymd(date: str) -> None:
 def _parse_date_ymd(date_raw: str) -> Optional[Date]:
     if not isinstance(date_raw, str):
         return None
+    return _parse_date_ymd_str(date_raw)
+
+
+@functools.lru_cache(maxsize=65_536)
+def _parse_date_ymd_str(date_raw: str) -> Optional[Date]:
+    # Cached: the date filter parses every stored session's date on each request.
     if not _DATE_RE.match(date_raw):
         return None
     try:
@@ -1300,6 +1399,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
         }
 
     @app.get("/api/stats")
+    @_with_evidence_check_scope
     def stats(
         *,
         date: Optional[str] = None,
@@ -1827,6 +1927,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             "url": f"/alert-media/{alert_uid}/{rel_url}",
         }
 
+    @_with_evidence_check_scope
     def _filtered_session_rows(
         *,
         date: Optional[str],
