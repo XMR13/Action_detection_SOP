@@ -47,7 +47,7 @@ assert.equal(
 const statsShown = { ...statsHidden, hide_excluded: false, total_sessions: 10 };
 assert.equal(
   dashboardTotalHint(statsShown, fmtCount),
-  "2 perlu ditinjau + 3 sesuai + 1 tidak sesuai + 4 di luar cakupan = 10 sesi",
+  "2 perlu ditinjau + 3 sesuai + 1 tidak sesuai + 4 dikeluarkan = 10 sesi",
 );
 assert.equal(dashboardResolvedCount(statsShown), 8);
 assert.equal(

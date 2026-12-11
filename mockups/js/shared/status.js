@@ -191,7 +191,7 @@ export const dashboardTotalHint = (stats, formatCount = (value) => String(value)
   if (hideExcludedFromStats(stats)) {
     return `${fmt("verdict_needs_review")} perlu ditinjau + ${fmt("verdict_done")} sesuai + ${fmt("verdict_not_done")} tidak sesuai = ${fmt("total_sessions")} sesi`;
   }
-  return `${fmt("verdict_needs_review")} perlu ditinjau + ${fmt("verdict_done")} sesuai + ${fmt("verdict_not_done")} tidak sesuai + ${fmt("out_of_scope")} di luar cakupan = ${fmt("total_sessions")} sesi`;
+  return `${fmt("verdict_needs_review")} perlu ditinjau + ${fmt("verdict_done")} sesuai + ${fmt("verdict_not_done")} tidak sesuai + ${fmt("out_of_scope")} dikeluarkan = ${fmt("total_sessions")} sesi`;
 };
 
 export const dashboardCompletionHint = (stats, formatCount = (value) => String(value), formatPercent = (value) => String(value)) => {
