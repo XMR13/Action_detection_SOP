@@ -20,7 +20,7 @@ import {
   readAlertUidFromUrl,
   applyDateSliceToStaticNav,
   bindDateControls,
-} from "./shared/dates.js?v=20261211-mom1";
+} from "./shared/dates.js?v=20261211-mom1b";
 
 import { apiFetchJson } from "./shared/api.js";
 
@@ -29,7 +29,7 @@ import {
   writeReviewContext,
   withReviewFilters,
   createPendingReviewNavigation,
-} from "./shared/review-navigation.js?v=20261211-mom1";
+} from "./shared/review-navigation.js?v=20261211-mom1b";
 
 import { initAuthUi } from "./shared/auth.js";
 
@@ -66,7 +66,7 @@ import {
   shouldPopulateAfterLateHideExcluded,
   detailReviewFeedback,
   excludedNoticeText,
-} from "./shared/status.js?v=20261211-mom1";
+} from "./shared/status.js?v=20261211-mom1b";
 
 (function () {
   const countFormat = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
@@ -107,6 +107,9 @@ import {
     const pending = count("verdict_needs_review");
     text("banner-pending-pill", `perlu ditinjau ${pending}`);
     if (ready) {
+      // index.html ships these excluded elements hidden (and the grid at 3 columns)
+      // so a reload never flashes them; reveal them only once stats confirm the
+      // SOP_HIDE_EXCLUDED switch is off. On load error they stay hidden.
       const hideExcluded = hideExcludedFromStats(stats);
       document.querySelectorAll('[data-summary-verdict="OUT_OF_SCOPE"]').forEach((node) => {
         if (node instanceof HTMLElement) node.hidden = hideExcluded;
