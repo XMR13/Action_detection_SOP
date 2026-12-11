@@ -6,7 +6,7 @@
     <title>Roll Wrap SOP | Session Detail Mockup</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="css/site.css?v=20261207b" />
+    <link rel="stylesheet" href="css/site.css?v=20261211-mom1" />
     <link rel="icon" type="image/png" href="assets/images.png" />
   </head>
   <body class="page-event-detail">
@@ -105,17 +105,18 @@
         </section>
 
         <section class="detail-review-toolbar panel" aria-label="Keputusan tinjauan">
+          <p class="pill excluded detail-excluded-notice" id="detail-excluded-notice" role="status" hidden></p>
           <div class="field">
             <label for="review-status">Keputusan tinjauan</label>
             <select id="review-status" name="review_status" form="review-form" required disabled>
               <option value="">Pilih keputusan...</option>
               <option value="QUALIFIED">Sesuai SOP</option>
               <option value="NOT_QUALIFIED">Tidak sesuai SOP</option>
-              <option value="OUT_OF_SCOPE">Di luar cakupan SOP</option>
+              <option value="OUT_OF_SCOPE">Keluarkan dari SOP</option>
             </select>
           </div>
           <div class="field" id="scope-reason-field" hidden>
-            <label for="scope-reason">Alasan di luar cakupan</label>
+            <label for="scope-reason">Alasan dikeluarkan</label>
             <select id="scope-reason" name="scope_reason" form="review-form" disabled>
               <option value="">Pilih alasan...</option>
               <option value="PASSING_THROUGH">Hanya melintas</option>
@@ -193,6 +194,6 @@
         </section>
       </main>
     </div>
-    <script type="module" src="js/site.js?v=20261207-dashboard-export"></script>
+    <script type="module" src="js/site.js?v=20261211-mom1"></script>
   </body>
 </html>

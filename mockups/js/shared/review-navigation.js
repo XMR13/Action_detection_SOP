@@ -1,6 +1,6 @@
 // Keep queue settings in links so refresh/back navigation restores the same view.
 const CONTEXT = {
-  session: { prefix: "queue", keys: ["page", "page_size", "verdict", "evidence", "shift", "sort"] },
+  session: { prefix: "queue", keys: ["page", "page_size", "verdict", "evidence", "shift", "sort", "show_excluded"] },
   alert: { prefix: "alert", keys: ["page", "page_size", "status", "sort"] },
 };
 

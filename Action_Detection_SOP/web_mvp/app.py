@@ -1266,6 +1266,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
                 "auto_approve_done_enabled": settings.auto_approve_done_enabled,
                 "auto_approve_min_duration_s": settings.auto_approve_min_duration_s,
                 "auto_scope_enabled": settings.auto_scope_enabled,
+                "hide_excluded_enabled": settings.hide_excluded_enabled,
                 "disk_warning_used_pct": settings.disk_warning_used_pct,
                 "disk_critical_used_pct": settings.disk_critical_used_pct,
             },
@@ -1294,6 +1295,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             "auto_approve_done_enabled": settings.auto_approve_done_enabled,
             "auto_approve_min_duration_s": settings.auto_approve_min_duration_s,
             "auto_scope_enabled": settings.auto_scope_enabled,
+            "hide_excluded_enabled": settings.hide_excluded_enabled,
             "api_contract_version": API_CONTRACT_VERSION,
         }
 
@@ -1347,6 +1349,11 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             sop_status = evaluate_sop_status(session=s, review=r)
             eff = _effective_review_for_web(session=s, review=r, settings=settings)
             status = eff.status
+            if settings.hide_excluded_enabled and status == "OUT_OF_SCOPE":
+                out_of_scope += 1
+                if eff.source == "AUTO":
+                    auto_out_of_scope += 1
+                continue
             verdict = operator_verdict(review_status=status, final_sop=sop_status.final_sop)
             if verdict == "OUT_OF_SCOPE":
                 out_of_scope += 1
@@ -1420,10 +1427,15 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             else:
                 final_sop_unknown += 1
 
-        total = len(sessions)
-        resolved = verdict_done + verdict_not_done + out_of_scope
+        if settings.hide_excluded_enabled:
+            total = verdict_done + verdict_not_done + verdict_needs_review
+            resolved = verdict_done + verdict_not_done
+            in_scope = total
+        else:
+            total = len(sessions)
+            resolved = verdict_done + verdict_not_done + out_of_scope
+            in_scope = total - out_of_scope
         eligible_decisions = verdict_done + verdict_not_done
-        in_scope = total - out_of_scope
         review_completion_pct = (float(resolved) * 100.0 / float(total)) if total > 0 else 0.0
         final_unknown_pct = (float(final_unknown) * 100.0 / float(helmet_sessions)) if helmet_sessions > 0 else 0.0
         reviewed_final_done_pct = (float(final_done) * 100.0 / float(helmet_decided)) if helmet_decided > 0 else 0.0
@@ -1459,6 +1471,8 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             "final_sop_not_done": final_sop_not_done,
             "final_sop_unknown": final_sop_unknown,
             "out_of_scope": out_of_scope,
+            "excluded_sessions": out_of_scope,
+            "hide_excluded": settings.hide_excluded_enabled,
             "in_scope_sessions": in_scope,
             "compliance_pct": reviewed_final_sop_done_pct,
             "verdict_done": verdict_done,
@@ -1824,6 +1838,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
         shift: str,
         sort: Literal["NEWEST", "OLDEST", "MACHINE_UNKNOWN_FIRST", "PENDING_FIRST", "NEEDS_REVIEW_FIRST"],
         reviewable_only: bool = False,
+        include_excluded: bool = False,
     ) -> Tuple[List[Dict[str, Any]], Optional[str], Optional[str], str]:
         sessions = index.list()
         sessions, applied_date_from, applied_date_to = _filter_sessions_by_date_window(
@@ -1838,6 +1853,8 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
         for s in sessions:
             r = reviews.get(s.session_uid)
             eff = _effective_review_for_web(session=s, review=r, settings=settings)
+            if settings.hide_excluded_enabled and not include_excluded and eff.status == "OUT_OF_SCOPE":
+                continue
             rs = eff.status
             if review_status and rs != review_status:
                 continue
@@ -1949,6 +1966,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
         page_size: Optional[int] = Query(default=None, ge=1, le=2000),
         limit: int = Query(default=200, ge=1, le=2000),
         reviewable_only: bool = False,
+        include_excluded: bool = False,
     ) -> Dict[str, Any]:
         out, applied_date_from, applied_date_to, shift_filter = _filtered_session_rows(
             date=date,
@@ -1960,6 +1978,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             evidence=evidence,
             shift=shift,
             sort=sort,
+            include_excluded=include_excluded,
         )
 
         effective_page_size = int(page_size) if page_size is not None else int(limit)
@@ -2000,6 +2019,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
         evidence: Literal["ANY", "CLIP_THUMB", "CLIP_ONLY", "THUMB_ONLY"] = Query(default="ANY"),
         shift: str = Query(default="ALL"),
         sort: Literal["NEWEST", "OLDEST", "MACHINE_UNKNOWN_FIRST", "PENDING_FIRST", "NEEDS_REVIEW_FIRST"] = Query(default="NEWEST"),
+        include_excluded: bool = False,
     ) -> Response:
 
         """
@@ -2015,6 +2035,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             evidence=evidence,
             shift=shift,
             sort=sort,
+            include_excluded=include_excluded,
         )
 
         #write headers for the output
@@ -2100,7 +2121,12 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
         date_from: Optional[str] = None,
         date_to: Optional[str] = None,
         shift: str = Query(default="ALL"),
+        include_excluded: bool = False,
     ) -> Response:
+        # include_excluded is accepted for URL parity but always ignored here:
+        # sop_report drops OUT_OF_SCOPE rows from the workbook, so passing them
+        # through would only inflate the MAX_SOP_XLSX_SESSIONS 413 check.
+        _ = include_excluded
         rows, applied_date_from, applied_date_to, _ = _filtered_session_rows(
             date=date,
             date_from=date_from,
@@ -2110,6 +2136,7 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             evidence="ANY",
             shift=shift,
             sort="OLDEST",
+            include_excluded=False,
         )
         if len(rows) > MAX_SOP_XLSX_SESSIONS:
             raise HTTPException(
@@ -2181,6 +2208,14 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
         annotated_path = s.paths.session_dir / "annotated.mp4"
         has_annotated = annotated_path.exists()
         combined_video = _single_evidence_video(s)
+        excluded = eff.status == "OUT_OF_SCOPE"
+        excluded_source = eff.source if excluded and eff.source in {"MANUAL", "AUTO"} else None
+        if excluded_source == "MANUAL":
+            excluded_reason = r.scope_reason if r else None
+        elif excluded_source == "AUTO":
+            excluded_reason = eff.auto_reason
+        else:
+            excluded_reason = None
         return {
             "session_uid": s.session_uid,
             "date": str(shift_fields.get("shift_date") or s.date),
@@ -2201,6 +2236,9 @@ def create_app(settings: WebMvpSettings) -> FastAPI:
             "scope_reason": r.scope_reason if r else None,
             "review_source": eff.source,
             "auto_review_reason": eff.auto_reason,
+            "excluded": excluded,
+            "excluded_source": excluded_source,
+            "excluded_reason": excluded_reason,
             "review": None if r is None else r.__dict__,
             "clips": clips,
             "combined_video": combined_video,

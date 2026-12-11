@@ -20,7 +20,7 @@ import {
   readAlertUidFromUrl,
   applyDateSliceToStaticNav,
   bindDateControls,
-} from "./shared/dates.js";
+} from "./shared/dates.js?v=20261211-mom1";
 
 import { apiFetchJson } from "./shared/api.js";
 
@@ -29,7 +29,7 @@ import {
   writeReviewContext,
   withReviewFilters,
   createPendingReviewNavigation,
-} from "./shared/review-navigation.js";
+} from "./shared/review-navigation.js?v=20261211-mom1";
 
 import { initAuthUi } from "./shared/auth.js";
 
@@ -49,10 +49,24 @@ import {
   structuredSop,
   sopScope,
   sopStatusValue,
-  dashboardTrendStatus,
   rollOverallDisplay,
   queueDecision,
-} from "./shared/status.js";
+  hideExcludedFromStats,
+  loadHideExcludedEnabled,
+  withTimeout,
+  dashboardCompletionHint,
+  dashboardTotalHint,
+  buildTrendBuckets,
+  outOfScopeQueueOptionAvailable,
+  queueVerdictOptions,
+  resolveQueueVerdict,
+  queueIncludeExcluded,
+  showExcludedCheckedFromContext,
+  queueShowExcludedContextValue,
+  shouldPopulateAfterLateHideExcluded,
+  detailReviewFeedback,
+  excludedNoticeText,
+} from "./shared/status.js?v=20261211-mom1";
 
 (function () {
   const countFormat = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
@@ -92,18 +106,29 @@ import {
     });
     const pending = count("verdict_needs_review");
     text("banner-pending-pill", `perlu ditinjau ${pending}`);
+    if (ready) {
+      const hideExcluded = hideExcludedFromStats(stats);
+      document.querySelectorAll('[data-summary-verdict="OUT_OF_SCOPE"]').forEach((node) => {
+        if (node instanceof HTMLElement) node.hidden = hideExcluded;
+      });
+      document.querySelectorAll("[data-trend-excluded-key], [data-trend-excluded-column]").forEach((node) => {
+        if (node instanceof HTMLElement) node.hidden = hideExcluded;
+      });
+      document.querySelectorAll(".dashboard-status-cards").forEach((node) => {
+        if (node instanceof HTMLElement) node.classList.toggle("hide-excluded", hideExcluded);
+      });
+    }
     const equation = ready ?
-      `${pending} perlu ditinjau + ${count("verdict_done")} sesuai + ${count("verdict_not_done")} tidak sesuai + ${count("out_of_scope")} di luar cakupan = ${count("total_sessions")} sesi` :
+      dashboardTotalHint(stats, (value) => countFormat.format(value)) :
       state === "loading" ? "Memuat ringkasan…" : "Ringkasan belum tersedia";
     text("kpi-total-hint", equation);
     let completionHint = state === "loading" ? "Memuat statistik…" : "Ringkasan belum tersedia";
     if (ready) {
-      const total = Number(stats.total_sessions ?? 0);
-      const resolved = Number(stats.verdict_done ?? 0) + Number(stats.verdict_not_done ?? 0) + Number(stats.out_of_scope ?? 0);
-      const completionPct = Number(stats.review_completion_pct ?? (total > 0 ? 100 * resolved / total : 0));
-      completionHint = total > 0
-        ? `${countFormat.format(resolved)}/${countFormat.format(total)} sesi sudah memiliki hasil akhir (${percentFormat.format(completionPct)}%)`
-        : "Belum ada sesi";
+      completionHint = dashboardCompletionHint(
+        stats,
+        (value) => countFormat.format(value),
+        (value) => percentFormat.format(value),
+      );
     }
     text("kpi-pending-hint", completionHint);
     const compliance = ready ? stats.compliance_pct : null;
@@ -332,6 +357,8 @@ import {
   const queueOpenSelected = document.getElementById("queue-open-selected");
   let queuePage = 1;
   let queuePageSize = 50;
+  let queueHideExcluded = false;
+  let queueHideExcludedKnown = false;
 
   const queuePaginationMeta = document.getElementById("queue-page-meta");
   const queuePaginationIndicator = document.getElementById("queue-page-indicator");
@@ -424,15 +451,30 @@ import {
     const sortSel = document.getElementById("queue-sort");
     const pageSizeSel = document.getElementById("queue-page-size");
 
-    const selectedVerdict = statusSel instanceof HTMLSelectElement ? String(statusSel.value || "") : "";
+    const showExcludedNode = document.getElementById("queue-show-excluded");
+    const showExcluded = showExcludedNode instanceof HTMLInputElement && showExcludedNode.checked;
+    const selectedVerdict = resolveQueueVerdict(
+      statusSel instanceof HTMLSelectElement ? String(statusSel.value || "") : "",
+      { hideExcluded: queueHideExcluded, showExcluded },
+    );
     const evidenceFilter = evidenceSel instanceof HTMLSelectElement ? String(evidenceSel.value || "ANY") : "ANY";
     const shiftFilter = shiftSel instanceof HTMLSelectElement ? String(shiftSel.value || "ALL") : "ALL";
     const sort = sortSel instanceof HTMLSelectElement ? String(sortSel.value || "NEWEST") : "NEWEST";
     queuePageSize = pageSizeSel instanceof HTMLSelectElement ? readQueuePageSize() : queuePageSize;
-    if (includePagination) writeReviewContext("session", {
-      page: queuePage, page_size: queuePageSize, verdict: selectedVerdict,
-      evidence: evidenceFilter, shift: shiftFilter, sort,
-    });
+    if (includePagination) {
+      const contextValues = {
+        page: queuePage, page_size: queuePageSize, verdict: selectedVerdict,
+        evidence: evidenceFilter, shift: shiftFilter, sort,
+      };
+      const showExcludedContextValue = queueShowExcludedContextValue({
+        configKnown: queueHideExcludedKnown,
+        hideExcluded: queueHideExcluded,
+        checked: showExcluded,
+        urlValue: readReviewContext("session").show_excluded,
+      });
+      if (showExcludedContextValue) contextValues.show_excluded = showExcludedContextValue;
+      writeReviewContext("session", contextValues);
+    }
 
     const params = new URLSearchParams();
     if (includePagination) {
@@ -444,6 +486,9 @@ import {
     params.set("shift", shiftFilter || "ALL");
     if (selectedVerdict && selectedVerdict !== "ALL") {
       params.set("operator_verdict", selectedVerdict);
+    }
+    if (queueIncludeExcluded({ hideExcluded: queueHideExcluded, showExcluded })) {
+      params.set("include_excluded", "1");
     }
 
     const query = params.toString();
@@ -1144,11 +1189,19 @@ import {
       return;
     }
 
+    const detailConfigPromise = loadHideExcludedEnabled(() => apiFetchJson("/api/config"));
     let payload;
     try {
       payload = await apiFetchJson(`/api/sessions/${encodeURIComponent(sessionUid)}`);
     } catch (err) {
       return;
+    }
+    const detailHideExcluded = await detailConfigPromise;
+    const excludedNotice = document.getElementById("detail-excluded-notice");
+    if (excludedNotice instanceof HTMLElement) {
+      const noticeText = excludedNoticeText(payload);
+      excludedNotice.textContent = noticeText;
+      excludedNotice.hidden = !noticeText;
     }
 
     const sessionId = String(payload.session_id || "-");
@@ -1279,11 +1332,11 @@ import {
       }
       if (reviewFeedback) {
         reviewFeedback.className = "caption detail-review-feedback";
-        reviewFeedback.textContent = readOnly
-          ? "Arsip sesi operator hanya dapat dibaca; keputusan sebelumnya tidak dapat diubah."
-          : excluded
-          ? "Sesi akan diselesaikan dan tidak dihitung dalam kepatuhan SOP."
-          : "Periksa bukti dan koreksi hasil SOP sebelum menyimpan keputusan.";
+        reviewFeedback.textContent = detailReviewFeedback({
+          readOnly,
+          excludedSelected: excluded,
+          hideExcluded: detailHideExcluded,
+        });
       }
     };
     if (statusInput instanceof HTMLSelectElement) {
@@ -1490,6 +1543,7 @@ import {
       if (loadVersion !== dashboardLoadVersion) return;
       renderDashboardSummary(s);
       statsLoaded = true;
+      const hideExcluded = hideExcludedFromStats(s);
 
       const renderDashboardTrend = async () => {
         const svg = document.querySelector(".trend-svg");
@@ -1582,30 +1636,17 @@ import {
         }
 
         let labels = [];
-        let done = [];
-        let unknown = [];
-        let notDone = [];
-        let excluded = [];
+        let buckets;
 
         if (useHourly) {
           // Hourly windows run from 07:30 today through 07:30 the next day.
           labels = Array.from({ length: 24 }, (_, h) => `${String((h + 7) % 24).padStart(2, "0")}:30`);
-          done = Array(24).fill(0);
-          unknown = Array(24).fill(0);
-          notDone = Array(24).fill(0);
-          excluded = Array(24).fill(0);
-          sessions.forEach((row) => {
+          buckets = buildTrendBuckets(sessions, labels, (row) => {
             const iso =
               row && row.start_time_iso ? String(row.start_time_iso) : row && row.end_time_iso ? String(row.end_time_iso) : "";
-            if (!iso) return;
-            const idx = shiftDayHourIndex(iso, String(row.shift_date || row.date || ""));
-            if (idx < 0 || idx >= 24) return;
-            const status = dashboardTrendStatus(row);
-            if (status === "DONE") done[idx] += 1;
-            else if (status === "NOT_DONE") notDone[idx] += 1;
-            else if (status === "NEEDS_REVIEW") unknown[idx] += 1;
-            else if (status === "OUT_OF_SCOPE") excluded[idx] += 1;
-          });
+            if (!iso) return -1;
+            return shiftDayHourIndex(iso, String(row.shift_date || row.date || ""));
+          }, { hideExcluded });
         } else {
           // Daily buckets across the filtered sessions window.
           const ymdRe = /^\d{4}-\d{2}-\d{2}$/;
@@ -1633,22 +1674,16 @@ import {
 
             labels = dates.length ? dates : [slice.from || slice.to || "-"];
           }
-          done = Array(labels.length).fill(0);
-          unknown = Array(labels.length).fill(0);
-          notDone = Array(labels.length).fill(0);
-          excluded = Array(labels.length).fill(0);
           const idxByDate = new Map(labels.map((d, i) => [d, i]));
-
-          sessions.forEach((row) => {
+          buckets = buildTrendBuckets(sessions, labels, (row) => {
             const d = row && row.date ? String(row.date) : "";
             const idx = idxByDate.get(d);
-            if (idx == null) return;
-            const status = dashboardTrendStatus(row);
-            if (status === "DONE") done[idx] += 1;
-            else if (status === "NOT_DONE") notDone[idx] += 1;
-            else if (status === "NEEDS_REVIEW") unknown[idx] += 1;
-            else if (status === "OUT_OF_SCOPE") excluded[idx] += 1;
-          });
+            return idx == null ? -1 : idx;
+          }, { hideExcluded });
+        }
+        const { done, unknown, notDone, excluded } = buckets;
+        if (hideExcluded) {
+          svg.setAttribute("aria-label", "Jumlah sesi per interval untuk tiga kategori hasil akhir");
         }
 
         // Integer ticks and their grid lines use the same scale as the data.
@@ -1661,10 +1696,17 @@ import {
         const xStep = binCount > 1 ? (xMax - xMin) / (binCount - 1) : 0;
         const xAt = (index) => binCount === 1 ? (xMin + xMax) / 2 : xMin + index * xStep;
         const yScale = (value) => yBottom - (Math.max(0, Number(value || 0)) / maxVal) * (yBottom - yTop);
-        for (const [values, line, dot] of [
+        const trendSeries = [
           [done, donePath, doneDot], [unknown, unknownPath, unknownDot],
-          [notDone, notDonePath, notDoneDot], [excluded, excludedPath, excludedDot],
-        ]) {
+          [notDone, notDonePath, notDoneDot],
+        ];
+        if (hideExcluded) {
+          excludedPath.setAttribute("d", "");
+          if (excludedDot instanceof SVGCircleElement) excludedDot.setAttribute("r", "0");
+        } else {
+          trendSeries.push([excluded, excludedPath, excludedDot]);
+        }
+        for (const [values, line, dot] of trendSeries) {
           const points = values.map((value, index) => ({ x: xAt(index), y: yScale(value) }));
           // Straight segments cannot invent negative counts between samples.
           line.setAttribute("d", buildCountPath(points));
@@ -1697,7 +1739,7 @@ import {
         if (chartTable) chartTable.innerHTML = labels.map((label, index) => `
           <tr><th scope="row">${escapeHtml(useHourly ? label : displayShiftDate(label))}</th>
           <td>${countFormat.format(unknown[index])}</td><td>${countFormat.format(done[index])}</td>
-          <td>${countFormat.format(notDone[index])}</td><td>${countFormat.format(excluded[index])}</td></tr>
+          <td>${countFormat.format(notDone[index])}</td>${hideExcluded ? "" : `<td>${countFormat.format(excluded[index])}</td>`}</tr>
         `).join("");
         const plotted = [...done, ...unknown, ...notDone, ...excluded].reduce((total, value) => total + value, 0);
         const skipped = sessions.length - plotted;
@@ -1775,6 +1817,31 @@ import {
   const body = document.body;
   applyDateSliceToStaticNav();
   if (body && body.classList.contains("page-review-queue")) {
+    const statusSel = document.getElementById("queue-status");
+    const showExcludedField = document.getElementById("queue-show-excluded-field");
+    const showExcludedToggle = document.getElementById("queue-show-excluded");
+    const queueShowExcluded = () =>
+      showExcludedToggle instanceof HTMLInputElement && showExcludedToggle.checked;
+    const syncQueueExcludedOption = () => {
+      if (!(statusSel instanceof HTMLSelectElement)) return;
+      const available = outOfScopeQueueOptionAvailable({
+        hideExcluded: queueHideExcluded,
+        showExcluded: queueShowExcluded(),
+      });
+      // Read the selection before removing the option: once it is gone the
+      // browser has already moved the selection to the first option.
+      const excludedSelected = statusSel.value === "OUT_OF_SCOPE";
+      let option = statusSel.querySelector('option[value="OUT_OF_SCOPE"]');
+      if (available && !option) {
+        option = document.createElement("option");
+        option.value = "OUT_OF_SCOPE";
+        option.textContent = "Dikeluarkan dari SOP";
+        statusSel.appendChild(option);
+      }
+      if (!available && option) option.remove();
+      if (!available && excludedSelected) statusSel.value = "ALL";
+    };
+    // Bind every control immediately; do not block the queue on /api/config.
     document.getElementById("queue-load-retry")?.addEventListener("click", () => populateQueue());
     bindStaleIndicator({ pillId: "stale-pill-queue", onRefresh: () => populateQueue() });
     bindDateControls({
@@ -1788,13 +1855,6 @@ import {
         populateQueue();
       },
     });
-    queuePage = restoreQueueContext("session", {
-      verdict: "queue-status", evidence: "queue-evidence", shift: "queue-shift",
-      sort: "queue-sort", page_size: "queue-page-size",
-    });
-    const statusSel = document.getElementById("queue-status");
-    const requestedVerdict = new URLSearchParams(window.location.search).get("verdict");
-    if (statusSel instanceof HTMLSelectElement && ["DONE", "NOT_DONE", "NEEDS_REVIEW", "OUT_OF_SCOPE"].includes(requestedVerdict)) statusSel.value = requestedVerdict;
     const evidenceSel = document.getElementById("queue-evidence");
     const shiftSel = document.getElementById("queue-shift");
     const sortSel = document.getElementById("queue-sort");
@@ -1807,6 +1867,13 @@ import {
         });
       }
     });
+    if (showExcludedToggle instanceof HTMLInputElement) {
+      showExcludedToggle.addEventListener("change", () => {
+        syncQueueExcludedOption();
+        resetQueuePage();
+        populateQueue();
+      });
+    }
     if (queuePagePrevBtn instanceof HTMLButtonElement) {
       queuePagePrevBtn.addEventListener("click", () => {
         if (queuePage <= 1) return;
@@ -1821,7 +1888,70 @@ import {
       });
     }
     queuePageSize = readQueuePageSize();
-    populateQueue();
+    let hideExcludedApplied = false;
+    const applyLateHideExcluded = (hideExcluded) => {
+      if (!hideExcluded || hideExcludedApplied) return;
+      hideExcludedApplied = true;
+      queueHideExcludedKnown = true;
+      queueHideExcluded = true;
+      if (showExcludedField instanceof HTMLElement) showExcludedField.hidden = false;
+      const verdictBefore = statusSel instanceof HTMLSelectElement ? statusSel.value : "";
+      const checkedBefore = queueShowExcluded();
+      if (showExcludedToggle instanceof HTMLInputElement) {
+        showExcludedToggle.checked = showExcludedCheckedFromContext(readReviewContext("session"));
+      }
+      syncQueueExcludedOption();
+      const verdictAfter = statusSel instanceof HTMLSelectElement ? statusSel.value : "";
+      if (shouldPopulateAfterLateHideExcluded({
+        verdictBefore,
+        verdictAfter,
+        checkedBefore,
+        checkedAfter: queueShowExcluded(),
+      })) {
+        populateQueue();
+      }
+    };
+    const initQueue = async () => {
+      const configPromise = loadHideExcludedEnabled(() => apiFetchJson("/api/config"));
+      let configResolved = false;
+      configPromise.then(() => { configResolved = true; });
+      const hideExcluded = await withTimeout(configPromise, 3000, false);
+      if (configResolved) {
+        // Config answered in time (on or off): the checkbox decides the
+        // queue_show_excluded context value from the first populate on.
+        queueHideExcludedKnown = true;
+        if (hideExcluded) {
+          hideExcludedApplied = true;
+          queueHideExcluded = true;
+          if (showExcludedField instanceof HTMLElement) showExcludedField.hidden = false;
+          if (showExcludedToggle instanceof HTMLInputElement) {
+            showExcludedToggle.checked = showExcludedCheckedFromContext(readReviewContext("session"));
+          }
+          // Sync before restoring the saved context or applying ?verdict=, so
+          // a stale OUT_OF_SCOPE cannot be selected with the toggle off.
+          syncQueueExcludedOption();
+        }
+      }
+      queuePage = restoreQueueContext("session", {
+        verdict: "queue-status", evidence: "queue-evidence", shift: "queue-shift",
+        sort: "queue-sort", page_size: "queue-page-size",
+      });
+      const requestedVerdict = new URLSearchParams(window.location.search).get("verdict");
+      if (statusSel instanceof HTMLSelectElement && requestedVerdict) {
+        const options = queueVerdictOptions({ hideExcluded: queueHideExcluded, showExcluded: queueShowExcluded() });
+        if (options.includes(requestedVerdict)) statusSel.value = requestedVerdict;
+        else if (requestedVerdict === "OUT_OF_SCOPE") statusSel.value = "ALL";
+      }
+      queuePageSize = readQueuePageSize();
+      populateQueue();
+      if (!configResolved) {
+        configPromise.then((resolvedHideExcluded) => {
+          queueHideExcludedKnown = true;
+          applyLateHideExcluded(resolvedHideExcluded);
+        });
+      }
+    };
+    initQueue();
   }
   if (body && body.classList.contains("page-event-detail")) {
     window.addEventListener("hashchange", () => {
