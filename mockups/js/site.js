@@ -1828,6 +1828,9 @@ import {
         hideExcluded: queueHideExcluded,
         showExcluded: queueShowExcluded(),
       });
+      // Read the selection before removing the option: once it is gone the
+      // browser has already moved the selection to the first option.
+      const excludedSelected = statusSel.value === "OUT_OF_SCOPE";
       let option = statusSel.querySelector('option[value="OUT_OF_SCOPE"]');
       if (available && !option) {
         option = document.createElement("option");
@@ -1836,7 +1839,7 @@ import {
         statusSel.appendChild(option);
       }
       if (!available && option) option.remove();
-      if (!available && statusSel.value === "OUT_OF_SCOPE") statusSel.value = "ALL";
+      if (!available && excludedSelected) statusSel.value = "ALL";
     };
     // Bind every control immediately; do not block the queue on /api/config.
     document.getElementById("queue-load-retry")?.addEventListener("click", () => populateQueue());
