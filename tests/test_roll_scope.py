@@ -35,7 +35,7 @@ def _appearance(entry: str, exit_: str, entry_fractions: Optional[dict[str, Any]
     [
         (WHITE, WHITE, SCOPE_EXCLUDE_BASE_PAPER),
         (WHITE, BROWN, SCOPE_SOP),
-        (WHITE, BLUE, SCOPE_SOP),  # blue wrapping done at this station stays in SOP
+        (WHITE, BLUE, SCOPE_EXCLUDE_BLUE_PREWRAPPED),  # blue is never wrapped at this station
         (BLUE, BLUE, SCOPE_EXCLUDE_BLUE_PREWRAPPED),
         (BROWN, WHITE, SCOPE_NEEDS_REVIEW_UNWRAPPED),
         (BLUE, WHITE, SCOPE_NEEDS_REVIEW_UNWRAPPED),
@@ -73,9 +73,10 @@ def test_blue_lean_only_matters_for_blue_exit() -> None:
     assert propose_scope(UNCLEAR, WHITE, leaning_blue) == SCOPE_UNDECIDED
 
 
-def test_blue_wrapped_here_stays_in_sop() -> None:
-    # Measured: entry white 0.61-0.89, blue 0 -> blue exit.
-    assert propose_scope(WHITE, BLUE, {"white": 0.61, "brown": 0.0, "blue": 0.0}) == SCOPE_SOP
+def test_white_in_blue_out_is_prewrapped() -> None:
+    # User, 11 Dec: blue rolls are wrapped before the area, so a blue exit is never SOP work.
+    assert propose_scope(WHITE, BLUE, {"white": 0.61, "brown": 0.0, "blue": 0.0}) == SCOPE_EXCLUDE_BLUE_PREWRAPPED
+    assert propose_scope(WHITE, BROWN, {"white": 0.61, "brown": 0.0, "blue": 0.0}) == SCOPE_SOP
 
 
 @pytest.mark.parametrize(
@@ -147,3 +148,38 @@ def test_visible_colour_only_rewrites_white() -> None:
 def test_wrapped_entry_leaving_white_needs_review() -> None:
     entry = {"white": 0.45, "brown": 0.40, "blue": 0.0}
     assert scope_from_appearance(_stored(entry, {"white": 0.9, "brown": 0.0, "blue": 0.0})) == SCOPE_NEEDS_REVIEW_UNWRAPPED
+
+
+# Real readings from the Jetson, 10 Dec 2026: blue rolls the reviewer excluded as
+# already wrapped (032345 corrected on 11 Dec) whose blue sat under the 0.30 labels.
+WEAK_BLUE_ROLLS = [
+    ("032345", BLUE, UNCLEAR, {"white": 0.006, "brown": 0.0, "blue": 0.5}, {"white": 0.092, "brown": 0.009, "blue": 0.294}),
+    ("032390", UNCLEAR, UNCLEAR, {"white": 0.041, "brown": 0.096, "blue": 0.276}, {"white": 0.159, "brown": 0.012, "blue": 0.228}),
+    ("032449", BROWN, BLUE, {"white": 0.032, "brown": 0.321, "blue": 0.214}, {"white": 0.033, "brown": 0.0, "blue": 0.454}),
+    ("032451", UNCLEAR, UNCLEAR, {"white": 0.029, "brown": 0.266, "blue": 0.244}, {"white": 0.034, "brown": 0.205, "blue": 0.246}),
+    ("032489", UNCLEAR, UNCLEAR, {"white": 0.027, "brown": 0.082, "blue": 0.259}, {"white": 0.12, "brown": 0.012, "blue": 0.27}),
+    ("032500", BLUE, UNCLEAR, {"white": 0.019, "brown": 0.025, "blue": 0.516}, {"white": 0.112, "brown": 0.014, "blue": 0.293}),
+]
+
+
+@pytest.mark.parametrize(("session", "entry", "exit_", "entry_fr", "exit_fr"), WEAK_BLUE_ROLLS)
+def test_weak_blue_at_both_ends_is_prewrapped(session: str, entry: str, exit_: str, entry_fr: dict, exit_fr: dict) -> None:
+    appearance = {"entry": {"colour": entry, "fractions": entry_fr}, "exit": {"colour": exit_, "fractions": exit_fr}}
+    assert scope_from_appearance(appearance) == SCOPE_EXCLUDE_BLUE_PREWRAPPED, session
+
+
+@pytest.mark.parametrize(("entry_fr", "exit_fr"), [
+    # enters as base paper, leaves unclear with weak blue
+    ({"white": 0.61, "brown": 0.0, "blue": 0.0}, {"white": 0.05, "brown": 0.0, "blue": 0.25}),
+    # blue under 0.20 at one end
+    ({"white": 0.02, "brown": 0.1, "blue": 0.19}, {"white": 0.05, "brown": 0.0, "blue": 0.28}),
+    # blue does not lead white at exit
+    ({"white": 0.02, "brown": 0.1, "blue": 0.25}, {"white": 0.25, "brown": 0.0, "blue": 0.25}),
+    # brown leads blue at exit (kraft with a blue cast)
+    ({"white": 0.02, "brown": 0.1, "blue": 0.25}, {"white": 0.05, "brown": 0.26, "blue": 0.25}),
+    # missing / bad fractions
+    ({"white": 0.02, "blue": 0.25}, None),
+    ({"white": "x", "blue": 0.25}, {"white": 0.05, "blue": 0.25}),
+])
+def test_weak_blue_rule_does_not_fire(entry_fr: Any, exit_fr: Any) -> None:
+    assert propose_scope(UNCLEAR, UNCLEAR, entry_fr, exit_fr) == SCOPE_UNDECIDED

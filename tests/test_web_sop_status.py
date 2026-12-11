@@ -325,6 +325,7 @@ def _auto_scope(session: SimpleNamespace, review: ReviewRecord | None = None, *,
 @pytest.mark.parametrize(("entry", "exit_", "fractions", "expected"), [
     ("white", "white", None, ("OUT_OF_SCOPE", "AUTO", "auto_scope_base_paper")),
     ("blue", "blue", None, ("OUT_OF_SCOPE", "AUTO", "auto_scope_blue_prewrapped")),
+    ("white", "blue", None, ("OUT_OF_SCOPE", "AUTO", "auto_scope_blue_prewrapped")),
     ("unclear", "blue", {"white": 0.11, "brown": 0.0, "blue": 0.25},
      ("OUT_OF_SCOPE", "AUTO", "auto_scope_blue_prewrapped")),
     # Machine says Sesuai, but a wrapped roll leaving white goes to a person.
@@ -332,7 +333,6 @@ def _auto_scope(session: SimpleNamespace, review: ReviewRecord | None = None, *,
     ("blue", "white", None, ("PENDING", "PENDING", "auto_scope_unwrapped_needs_review")),
     # Everything else keeps today's auto-approval.
     ("white", "brown", None, ("QUALIFIED", "AUTO", "roll_policy_pass")),
-    ("white", "blue", None, ("QUALIFIED", "AUTO", "roll_policy_pass")),
     ("brown", "brown", None, ("QUALIFIED", "AUTO", "roll_policy_pass")),
     ("unclear", "unclear", None, ("QUALIFIED", "AUTO", "roll_policy_pass")),
 ])
