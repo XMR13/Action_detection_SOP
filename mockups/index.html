@@ -174,7 +174,7 @@
               <span class="trend-key"><span class="trend-key-line pending" aria-hidden="true"></span>Perlu ditinjau</span>
               <span class="trend-key"><span class="trend-key-line yes" aria-hidden="true"></span>Sesuai SOP</span>
               <span class="trend-key"><span class="trend-key-line no" aria-hidden="true"></span>Tidak sesuai SOP</span>
-              <span class="trend-key"><span class="trend-key-line excluded" aria-hidden="true"></span>Di luar cakupan</span>
+              <span class="trend-key" data-trend-excluded-key><span class="trend-key-line excluded" aria-hidden="true"></span>Di luar cakupan</span>
             </div>
             <div class="trend-chart-wrap" tabindex="0" aria-label="Grafik aktivitas sesi; geser horizontal pada layar kecil">
               <svg class="trend-svg" viewBox="0 0 920 280" role="img" aria-label="Jumlah sesi per interval untuk empat kategori hasil akhir">
@@ -210,7 +210,7 @@
               <div class="table-scroll">
                 <table class="table">
                   <caption class="visually-hidden">Jumlah sesi per interval yang ditampilkan pada grafik</caption>
-                  <thead><tr><th scope="col">Interval</th><th scope="col">Perlu ditinjau</th><th scope="col">Sesuai SOP</th><th scope="col">Tidak sesuai SOP</th><th scope="col">Di luar cakupan</th></tr></thead>
+                  <thead><tr><th scope="col">Interval</th><th scope="col">Perlu ditinjau</th><th scope="col">Sesuai SOP</th><th scope="col">Tidak sesuai SOP</th><th scope="col" data-trend-excluded-column>Di luar cakupan</th></tr></thead>
                   <tbody id="trend-data-body"></tbody>
                 </table>
               </div>

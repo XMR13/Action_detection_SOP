@@ -380,6 +380,7 @@
 .detail-review-toolbar select { width: 100%; min-height: 42px; }
 .detail-review-toolbar #review-save { grid-column: 3; }
 .detail-review-feedback { grid-column: 1 / -1; margin: 0; }
+.detail-excluded-notice { grid-column: 1 / -1; margin: 0; justify-self: start; }
 .detail-sop-panel[hidden] { display: none; }
 @media (max-width: 700px) {
   .detail-review-toolbar {
