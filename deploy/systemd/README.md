@@ -208,9 +208,12 @@ are left out by default of the dashboard, the review queue/cards and chart,
 and `GET /api/sessions`, `GET /api/sessions/export.csv` and
 `GET /api/sessions/export.xlsx`. `/api/stats` reports `hide_excluded: true`,
 `excluded_sessions` (the same count as `out_of_scope`), and an
-`in_scope_sessions`/`total_sessions` that no longer counts excluded rolls;
-`out_of_scope` and `auto_out_of_scope` stay in the response for admins and
-the screening. `/api/config` reports `hide_excluded_enabled`. The default is
+`in_scope_sessions`/`total_sessions` that no longer counts excluded rolls.
+With the switch on, every `/api/stats` count leaves excluded sessions out
+except `out_of_scope`, `auto_out_of_scope` and `excluded_sessions` (so the
+counts add up to `total_sessions`); `out_of_scope` and `auto_out_of_scope`
+stay in the response for admins and the screening. `/api/config` reports
+`hide_excluded_enabled`. The default is
 off (`"0"`); `--hide-excluded` / `--no-hide-excluded` override the environment
 when running the script by hand.
 
@@ -231,8 +234,9 @@ An admin can still list excluded sessions by adding `include_excluded=1`,
 for example `/api/sessions/export.csv?include_excluded=1&operator_verdict=OUT_OF_SCOPE`
 (plus `date`/`date_from`/`date_to` as needed). The `operator_verdict=OUT_OF_SCOPE`
 and `review_status=OUT_OF_SCOPE` filters only return rows together with
-`include_excluded=1`. On `export.xlsx`, `include_excluded=1` changes nothing:
-out-of-scope rolls are always left out of the SOP Excel workbook.
+`include_excluded=1`. On `export.xlsx`, `include_excluded` is accepted but
+ignored: out-of-scope rolls are always left out of the SOP Excel workbook,
+and they are not counted toward the workbook session limit either.
 
 ## Short roll-session duration exclusion
 
