@@ -326,6 +326,7 @@ def _auto_scope(session: SimpleNamespace, review: ReviewRecord | None = None, *,
     ("white", "white", None, ("OUT_OF_SCOPE", "AUTO", "auto_scope_base_paper")),
     ("blue", "blue", None, ("OUT_OF_SCOPE", "AUTO", "auto_scope_blue_prewrapped")),
     ("white", "blue", None, ("OUT_OF_SCOPE", "AUTO", "auto_scope_blue_prewrapped")),
+    ("brown", "blue", None, ("OUT_OF_SCOPE", "AUTO", "auto_scope_blue_prewrapped")),
     ("unclear", "blue", {"white": 0.11, "brown": 0.0, "blue": 0.25},
      ("OUT_OF_SCOPE", "AUTO", "auto_scope_blue_prewrapped")),
     # Machine says Sesuai, but a wrapped roll leaving white goes to a person.
