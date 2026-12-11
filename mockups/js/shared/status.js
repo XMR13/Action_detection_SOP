@@ -236,6 +236,26 @@ export const resolveQueueVerdict = (requested, options = {}) =>
 export const queueIncludeExcluded = ({ hideExcluded = false, showExcluded = false } = {}) =>
   Boolean(hideExcluded && showExcluded);
 
+// Whether the saved queue context had the show-excluded toggle on.
+export const showExcludedCheckedFromContext = (context) =>
+  Boolean(context && context.show_excluded === "1");
+
+// Value to write back as queue_show_excluded. Until the config is known, keep
+// the URL's current value instead of dropping it; once known, the checkbox
+// (with the switch on) decides, and the switch-off case drops the param.
+// Returns null when the param should be omitted from the URL.
+export const queueShowExcludedContextValue = ({ configKnown = false, hideExcluded = false, checked = false, urlValue = "" } = {}) => {
+  if (!configKnown) return urlValue || null;
+  if (hideExcluded && checked) return "1";
+  return null;
+};
+
+// After a late config switches hide-excluded on, the list must be refreshed
+// when either the verdict fell back or the toggle state changed (the first
+// populate may have run without include_excluded).
+export const shouldPopulateAfterLateHideExcluded = ({ verdictBefore = "", verdictAfter = "", checkedBefore = false, checkedAfter = false } = {}) =>
+  verdictBefore !== verdictAfter || Boolean(checkedBefore) !== Boolean(checkedAfter);
+
 // Session detail (W3).
 export const detailReviewFeedback = ({ readOnly = false, excludedSelected = false, hideExcluded = false } = {}) => {
   if (readOnly) return "Arsip sesi operator hanya dapat dibaca; keputusan sebelumnya tidak dapat diubah.";

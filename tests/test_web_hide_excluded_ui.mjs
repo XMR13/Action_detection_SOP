@@ -13,7 +13,10 @@ import {
   queueIncludeExcluded,
   queueVerdictOptions,
   resolveQueueVerdict,
+  queueShowExcludedContextValue,
   scopeReasonLabel,
+  shouldPopulateAfterLateHideExcluded,
+  showExcludedCheckedFromContext,
   verdictLabel,
   withTimeout,
 } from "../mockups/js/shared/status.js";
@@ -137,6 +140,59 @@ assert.equal(
 assert.equal(
   queueValueFromContext({ context: { verdict: "OUT_OF_SCOPE", show_excluded: "1" }, hideExcluded: false }),
   "OUT_OF_SCOPE",
+);
+
+// Until the config is known, a context write keeps the URL's
+// queue_show_excluded value; once known, the checkbox decides (switch on)
+// or the param is dropped (switch off).
+assert.equal(showExcludedCheckedFromContext({ show_excluded: "1" }), true);
+assert.equal(showExcludedCheckedFromContext({ show_excluded: "" }), false);
+assert.equal(showExcludedCheckedFromContext({}), false);
+assert.equal(showExcludedCheckedFromContext(null), false);
+assert.equal(
+  queueShowExcludedContextValue({ configKnown: false, hideExcluded: false, checked: false, urlValue: "1" }),
+  "1",
+);
+assert.equal(
+  queueShowExcludedContextValue({ configKnown: false, hideExcluded: false, checked: false, urlValue: "" }),
+  null,
+);
+assert.equal(
+  queueShowExcludedContextValue({ configKnown: true, hideExcluded: true, checked: true, urlValue: "" }),
+  "1",
+);
+assert.equal(
+  queueShowExcludedContextValue({ configKnown: true, hideExcluded: true, checked: false, urlValue: "1" }),
+  null,
+);
+assert.equal(
+  queueShowExcludedContextValue({ configKnown: true, hideExcluded: false, checked: false, urlValue: "1" }),
+  null,
+);
+assert.equal(queueShowExcludedContextValue({}), null);
+
+// Late config: repopulate when the verdict fell back or the restored toggle
+// state changed (the first populate ran without include_excluded).
+assert.equal(
+  shouldPopulateAfterLateHideExcluded({
+    verdictBefore: "OUT_OF_SCOPE", verdictAfter: "OUT_OF_SCOPE",
+    checkedBefore: false, checkedAfter: true,
+  }),
+  true,
+);
+assert.equal(
+  shouldPopulateAfterLateHideExcluded({
+    verdictBefore: "OUT_OF_SCOPE", verdictAfter: "ALL",
+    checkedBefore: false, checkedAfter: false,
+  }),
+  true,
+);
+assert.equal(
+  shouldPopulateAfterLateHideExcluded({
+    verdictBefore: "DONE", verdictAfter: "DONE",
+    checkedBefore: false, checkedAfter: false,
+  }),
+  false,
 );
 
 // "Tampilkan sesi yang dikeluarkan" toggle: only with the switch on does it

@@ -20,7 +20,7 @@ import {
   readAlertUidFromUrl,
   applyDateSliceToStaticNav,
   bindDateControls,
-} from "./shared/dates.js";
+} from "./shared/dates.js?v=20261211-mom1";
 
 import { apiFetchJson } from "./shared/api.js";
 
@@ -61,6 +61,9 @@ import {
   queueVerdictOptions,
   resolveQueueVerdict,
   queueIncludeExcluded,
+  showExcludedCheckedFromContext,
+  queueShowExcludedContextValue,
+  shouldPopulateAfterLateHideExcluded,
   detailReviewFeedback,
   excludedNoticeText,
 } from "./shared/status.js?v=20261211-mom1";
@@ -355,6 +358,7 @@ import {
   let queuePage = 1;
   let queuePageSize = 50;
   let queueHideExcluded = false;
+  let queueHideExcludedKnown = false;
 
   const queuePaginationMeta = document.getElementById("queue-page-meta");
   const queuePaginationIndicator = document.getElementById("queue-page-indicator");
@@ -462,7 +466,13 @@ import {
         page: queuePage, page_size: queuePageSize, verdict: selectedVerdict,
         evidence: evidenceFilter, shift: shiftFilter, sort,
       };
-      if (showExcluded) contextValues.show_excluded = "1";
+      const showExcludedContextValue = queueShowExcludedContextValue({
+        configKnown: queueHideExcludedKnown,
+        hideExcluded: queueHideExcluded,
+        checked: showExcluded,
+        urlValue: readReviewContext("session").show_excluded,
+      });
+      if (showExcludedContextValue) contextValues.show_excluded = showExcludedContextValue;
       writeReviewContext("session", contextValues);
     }
 
@@ -1879,27 +1889,45 @@ import {
     const applyLateHideExcluded = (hideExcluded) => {
       if (!hideExcluded || hideExcludedApplied) return;
       hideExcludedApplied = true;
+      queueHideExcludedKnown = true;
       queueHideExcluded = true;
       if (showExcludedField instanceof HTMLElement) showExcludedField.hidden = false;
       const verdictBefore = statusSel instanceof HTMLSelectElement ? statusSel.value : "";
+      const checkedBefore = queueShowExcluded();
+      if (showExcludedToggle instanceof HTMLInputElement) {
+        showExcludedToggle.checked = showExcludedCheckedFromContext(readReviewContext("session"));
+      }
       syncQueueExcludedOption();
-      if (statusSel instanceof HTMLSelectElement && statusSel.value !== verdictBefore) {
+      const verdictAfter = statusSel instanceof HTMLSelectElement ? statusSel.value : "";
+      if (shouldPopulateAfterLateHideExcluded({
+        verdictBefore,
+        verdictAfter,
+        checkedBefore,
+        checkedAfter: queueShowExcluded(),
+      })) {
         populateQueue();
       }
     };
     const initQueue = async () => {
       const configPromise = loadHideExcludedEnabled(() => apiFetchJson("/api/config"));
+      let configResolved = false;
+      configPromise.then(() => { configResolved = true; });
       const hideExcluded = await withTimeout(configPromise, 3000, false);
-      if (hideExcluded) {
-        hideExcludedApplied = true;
-        queueHideExcluded = true;
-        if (showExcludedField instanceof HTMLElement) showExcludedField.hidden = false;
-        if (showExcludedToggle instanceof HTMLInputElement) {
-          showExcludedToggle.checked = readReviewContext("session").show_excluded === "1";
+      if (configResolved) {
+        // Config answered in time (on or off): the checkbox decides the
+        // queue_show_excluded context value from the first populate on.
+        queueHideExcludedKnown = true;
+        if (hideExcluded) {
+          hideExcludedApplied = true;
+          queueHideExcluded = true;
+          if (showExcludedField instanceof HTMLElement) showExcludedField.hidden = false;
+          if (showExcludedToggle instanceof HTMLInputElement) {
+            showExcludedToggle.checked = showExcludedCheckedFromContext(readReviewContext("session"));
+          }
+          // Sync before restoring the saved context or applying ?verdict=, so
+          // a stale OUT_OF_SCOPE cannot be selected with the toggle off.
+          syncQueueExcludedOption();
         }
-        // Sync before restoring the saved context or applying ?verdict=, so
-        // a stale OUT_OF_SCOPE cannot be selected with the toggle off.
-        syncQueueExcludedOption();
       }
       queuePage = restoreQueueContext("session", {
         verdict: "queue-status", evidence: "queue-evidence", shift: "queue-shift",
@@ -1913,7 +1941,12 @@ import {
       }
       queuePageSize = readQueuePageSize();
       populateQueue();
-      if (!hideExcluded) configPromise.then(applyLateHideExcluded);
+      if (!configResolved) {
+        configPromise.then((resolvedHideExcluded) => {
+          queueHideExcludedKnown = true;
+          applyLateHideExcluded(resolvedHideExcluded);
+        });
+      }
     };
     initQueue();
   }
