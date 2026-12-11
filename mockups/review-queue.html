@@ -130,7 +130,7 @@
 		                  <option value="ALL" selected>Semua hasil</option>
 	                  <option value="NOT_DONE">Tidak sesuai SOP</option>
 	                  <option value="DONE">Sesuai SOP</option>
-                      <option value="OUT_OF_SCOPE">Di luar cakupan SOP</option>
+                      <option value="OUT_OF_SCOPE">Dikeluarkan dari SOP</option>
 	                </select>
 	              </div>
               <div class="field">
@@ -166,6 +166,13 @@
 	                  <option value="100">100</option>
 	                </select>
 	              </div>
+              <div class="field queue-show-excluded-field" id="queue-show-excluded-field" hidden>
+                <span class="queue-show-excluded-spacer" aria-hidden="true">&nbsp;</span>
+                <label class="queue-show-excluded-toggle" for="queue-show-excluded">
+                  <input type="checkbox" id="queue-show-excluded" name="queue-show-excluded" />
+                  Tampilkan sesi yang dikeluarkan
+                </label>
+              </div>
 	            </form>
 
             <div class="queue-load-status">
